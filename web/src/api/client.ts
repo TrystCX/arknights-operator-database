@@ -1,4 +1,4 @@
-import type { Facets, Meta, OperatorDetail, OperatorLite, VoiceHit, VoiceLine } from './types'
+import type { Facets, Meta, OperatorDetail, OperatorLite, TimelineEvent, VoiceHit, VoiceLine } from './types'
 
 async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { signal })
@@ -19,6 +19,7 @@ export const api = {
   meta: () => get<Meta>('/api/meta'),
   operators: () => get<OperatorLite[]>('/api/operators'),
   facets: () => get<Facets>('/api/facets'),
+  timeline: () => get<TimelineEvent[]>('/api/timeline'),
   operator: (id: string) => get<OperatorDetail>(`/api/operators/${encodeURIComponent(id)}`),
   voices: (id: string) => get<VoiceLine[]>(`/api/operators/${encodeURIComponent(id)}/voices`),
   searchVoices: (q: string, offset: number, signal?: AbortSignal) =>

@@ -130,6 +130,18 @@ CREATE TABLE dict_sub_professions (
     profession TEXT NOT NULL,
     category INTEGER NOT NULL
 );
+
+CREATE TABLE dict_timeline_events (
+    release_date TEXT PRIMARY KEY,
+    year TEXT NOT NULL,
+    month_day TEXT NOT NULL,
+    title TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    operator_count INTEGER NOT NULL,
+    record_count INTEGER NOT NULL,
+    rep_operators_json TEXT NOT NULL,
+    operator_names_json TEXT NOT NULL
+);
 """
 
 
@@ -151,6 +163,30 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
             VALUES (:sub_profession_id, :sub_profession_name, :profession, :category)
             """,
             dataset["sub_professions"],
+        )
+
+        conn.executemany(
+            """
+            INSERT INTO dict_timeline_events (
+                release_date, year, month_day, title, event_type,
+                operator_count, record_count, rep_operators_json, operator_names_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    ev["release_date"],
+                    ev["year"],
+                    ev["month_day"],
+                    ev["title"],
+                    ev["event_type"],
+                    ev["operator_count"],
+                    ev["record_count"],
+                    json.dumps(ev["rep_operators"], ensure_ascii=False),
+                    json.dumps(ev["operator_names"], ensure_ascii=False),
+                )
+                for ev in dataset.get("timeline_events", [])
+            ],
         )
 
         op_rows = []

@@ -11,6 +11,7 @@ from arknights_db.build.export_avatars import export_avatars
 from arknights_db.build.export_json import export_json_bundle
 from arknights_db.build.export_sqlite import export_sqlite
 from arknights_db.build.merge import build_unified_dataset
+from arknights_db.build.timeline import build_timeline_events
 from arknights_db.build.validate import generate_quality_report
 from arknights_db.fetch.avatars import fetch_avatars
 from arknights_db.fetch.gamedata import fetch_gamedata
@@ -44,7 +45,11 @@ def cmd_build() -> dict:
         info = avatars.get(op["char_id"])
         op["avatar_path"] = info["avatar"] if info else None
         op["avatar_bytes"] = info["bytes"] if info else 0
-    print(f"[build] AVIF 头像: {len(avatars)}/{len(dataset['operators'])}")
+    dataset["timeline_events"] = build_timeline_events(
+        dataset["operators"],
+        dataset.get("story_review_table", {}),
+    )
+    print(f"[build] AVIF 头像: {len(avatars)}/{len(dataset['operators'])}, 编年史节点: {len(dataset['timeline_events'])}")
     sqlite_path = export_sqlite(dataset)
     core_path, voices_dir = export_json_bundle(dataset)
     print(f"[build] SQLite 已输出: {sqlite_path}")

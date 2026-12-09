@@ -238,7 +238,7 @@ def parse_core_record(
     pos_code = raw.get("position", "")
 
     stats = compute_max_stats(raw)
-    tags = list(raw.get("tagList") or [])
+    tags = [t.strip() for t in (raw.get("tagList") or []) if t and t.strip()]
     trait_text = format_description(raw.get("description"), None)
 
     return {

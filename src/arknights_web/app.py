@@ -31,6 +31,11 @@ def facets() -> dict:
     return queries.get_facets(conn)
 
 
+@app.get("/api/timeline")
+def timeline() -> list[dict]:
+    return queries.get_timeline(conn)
+
+
 @app.get("/api/operators/{char_id}")
 def operator_detail(char_id: str) -> dict:
     op = queries.get_operator_detail(conn, char_id)

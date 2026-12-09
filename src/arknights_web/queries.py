@@ -51,6 +51,21 @@ def get_meta(conn: sqlite3.Connection) -> dict:
     return {"total_records": total, "unique_operators": unique, "latest_release": latest, "voice_lines": voices}
 
 
+def get_timeline(conn: sqlite3.Connection) -> list[dict]:
+    """返回按实装日期升序排列的全部编年史版本节点。"""
+    rows = conn.execute(
+        "SELECT release_date, year, month_day, title, event_type, operator_count, record_count, "
+        "rep_operators_json, operator_names_json FROM dict_timeline_events ORDER BY release_date ASC"
+    ).fetchall()
+    out: list[dict] = []
+    for r in rows:
+        d = dict(r)
+        d["rep_operators"] = json.loads(d.pop("rep_operators_json") or "[]")
+        d["operator_names"] = json.loads(d.pop("operator_names_json") or "[]")
+        out.append(d)
+    return out
+
+
 def list_operators_lite(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         f"SELECT {', '.join(LITE_COLUMNS)} FROM operators ORDER BY cn_release_date DESC, rarity_num DESC, code_name"

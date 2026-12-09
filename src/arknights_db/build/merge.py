@@ -196,7 +196,8 @@ def build_unified_dataset() -> dict:
             cv_by_char.get("char_002_amiya", {}) if fc.is_class_change else {}
         )
 
-        story_apps = main_story_map.get(fc.canonical_operator_id, [])
+        person_id = fc.alter_base_char_id or fc.canonical_operator_id
+        story_apps = main_story_map.get(person_id, [])
         story_chapters = [s["chapter_name"] for s in story_apps]
 
         operators.append(
@@ -230,5 +231,6 @@ def build_unified_dataset() -> dict:
 
     return {
         "sub_professions": list(sub_prof_dict.values()),
+        "story_review_table": story_review_table,
         "operators": operators,
     }

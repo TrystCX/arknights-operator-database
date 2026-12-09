@@ -1,24 +1,25 @@
-/* 罗德岛暗黑战术终端视觉令牌（基于 ak.hypergryph.com 与 PRTS 实测色板） */
+/* 罗德岛暗黑战术终端设计令牌（Operate 模式高可读尺度重构） */
 :root {
-  --bg-canvas: #0e0f11;
-  --bg-topbar: #000000;
-  --bg-panel: #16181c;
-  --bg-elevated: #1e2127;
-  --bg-hover: #252930;
+  --bg-canvas: #0d0f12;
+  --bg-topbar: #050607;
+  --bg-panel: #15181d;
+  --bg-elevated: #1e2229;
+  --bg-hover: #272c35;
 
-  --line: #2b2f36;
-  --line-strong: #464c56;
+  --line: #2c313a;
+  --line-strong: #49515e;
 
-  --text-primary: #eceef1;
-  --text-secondary: #9aa1aa;
-  --text-muted: #6c737d;
+  --text-primary: #f0f2f5;
+  --text-secondary: #a4acb7;
+  --text-muted: #767f8c;
 
   --accent: #18d1ff;
   --accent-deep: #0098dc;
   --accent-ink: #000000;
   --warn: #f2be38;
+  --free: #34d399;
   --danger: #e8574b;
-  --danger-bg: rgba(232, 87, 75, 0.14);
+  --danger-bg: rgba(232, 87, 75, 0.16);
 
   /* PRTS 官方星级色 */
   --rarity-1: #bababa;
@@ -31,8 +32,7 @@
   --font-body: 'Source Han Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-display: 'Oswald', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 
-  --topbar-h: 56px;
-  --sidebar-w: 296px;
+  --topbar-h: 62px;
 }
 
 *,
@@ -47,13 +47,18 @@ body {
   padding: 0;
   min-height: 100%;
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
-  background-size: 20px 20px;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
+  background-size: 24px 24px;
   color: var(--text-primary);
   font-family: var(--font-body);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent);
+  color: #000000;
 }
 
 a {
@@ -66,6 +71,10 @@ input,
 select {
   font: inherit;
   color: inherit;
+}
+
+input {
+  caret-color: var(--accent);
 }
 
 button {
@@ -83,19 +92,19 @@ button {
   letter-spacing: 0.02em;
 }
 
-/* 细滚动条 */
+/* 滚动条 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
   background: var(--bg-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #30353d;
+  background: #333944;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #474e59;
+  background: #4e5665;
 }
 
 @media (prefers-reduced-motion: reduce) {

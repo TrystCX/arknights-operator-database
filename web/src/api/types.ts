@@ -128,3 +128,23 @@ export interface VoiceHit {
   text: string // \u0001 ... \u0002 包裹高亮片段
   avatar_path: string | null
 }
+
+export interface TimelineRepOperator {
+  char_id: string
+  code_name: string
+  rarity_num: number
+  acq_tier1?: string
+  avatar_path: string | null
+}
+
+export interface TimelineEvent {
+  release_date: string
+  year: string
+  month_day: string
+  title: string
+  event_type: 'main' | 'limited' | 'collab' | 'ss' | 'mini' | 'standard' | string
+  operator_count: number
+  record_count: number
+  rep_operators: TimelineRepOperator[]
+  operator_names: string[]
+}

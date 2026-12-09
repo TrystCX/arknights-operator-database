@@ -29,7 +29,7 @@ export default function App() {
                 干员检索台
               </NavLink>
               <NavLink to="/voices" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-                台词全文检索
+                语音全文检索
               </NavLink>
             </nav>
           </div>
@@ -40,7 +40,7 @@ export default function App() {
                 收录 <strong className="num">{meta.unique_operators}</strong> 名干员
               </span>
               <span>
-                台词 <strong className="num">{meta.voice_lines.toLocaleString('zh-CN')}</strong> 条
+                语音 <strong className="num">{meta.voice_lines.toLocaleString('zh-CN')}</strong> 条
               </span>
               <span>
                 最新实装 <strong className="num">{meta.latest_release}</strong>

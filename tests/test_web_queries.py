@@ -47,6 +47,28 @@ class TestWebQueries(unittest.TestCase):
         self.assertGreater(short["total"], 100)
         self.assertIn("\u0001博士\u0002", short["items"][0]["text"])
 
+    def test_timeline_and_main_story_person_merge(self) -> None:
+        tl = queries.get_timeline(self.conn)
+        self.assertGreaterEqual(len(tl), 110)
+        self.assertEqual(tl[0]["release_date"], "2019-04-30")
+        self.assertTrue(tl[0]["rep_operators"])
+
+        # 逻各斯通过 avg_npc 映射后应命中主线登场
+        logos = queries.get_operator_detail(self.conn, "char_4133_logos")
+        self.assertIsNotNone(logos)
+        self.assertTrue(logos["main_story_appeared"])
+        self.assertTrue(logos["story_appearances"])
+
+        # 异格与本体共享主线登场记录（例如 W 与 维什戴尔，陈 与 假日威龙陈）
+        w = queries.get_operator_detail(self.conn, "char_113_cqbw")
+        wis = queries.get_operator_detail(self.conn, "char_1035_wisdel")
+        self.assertTrue(w["main_story_appeared"])
+        self.assertEqual(w["main_story_chapters"], wis["main_story_chapters"])
+
+        # tags 不含空字符串
+        for op in queries.list_operators_lite(self.conn):
+            self.assertNotIn("", op["tags"])
+
 
 if __name__ == "__main__":
     unittest.main()

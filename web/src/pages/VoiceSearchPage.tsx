@@ -79,16 +79,16 @@ export function VoiceSearchPage() {
   return (
     <div className="voices-page">
       <header className="voices-header">
-        <h1>全干员语音台词检索</h1>
-        <p>直连本地 SQLite FTS5 全文索引，跨全部 443 条干员记录毫秒级检索台词原句。</p>
+        <h1>全干员语音全文检索</h1>
+        <p>直连本地 SQLite FTS5 全文索引，跨全部 443 条干员记录毫秒级检索干员语音原句。</p>
       </header>
 
       <div className="voices-search-row">
         <input
           type="search"
           className="search-input"
-          placeholder="输入台词关键词，例如「罗德岛」「源石」「博士」「回家」…"
-          aria-label="台词关键词"
+          placeholder="输入语音关键词，例如「罗德岛」「源石」「博士」「回家」…"
+          aria-label="语音关键词"
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
@@ -106,7 +106,7 @@ export function VoiceSearchPage() {
             '正在检索…'
           ) : (
             <>
-              命中 <strong className="num" style={{ color: '#fff', fontSize: 16 }}>{total}</strong> 条台词
+              命中 <strong className="num" style={{ color: '#fff', fontSize: 16 }}>{total}</strong> 条语音
             </>
           )}
         </div>
