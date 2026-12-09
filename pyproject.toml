@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arknights-db"
+version = "0.1.0"
+description = "《明日方舟》全干员多维度数据采集管线与本地数据底座"
+requires-python = ">=3.10"
+dependencies = ["pillow>=11.3"]
+
+[project.optional-dependencies]
+web = ["fastapi", "uvicorn"]
+
+[project.scripts]
+arknights-db = "arknights_db.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

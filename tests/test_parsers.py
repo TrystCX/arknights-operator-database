@@ -1,0 +1,131 @@
+"""核心解析逻辑与数据底座产物回归测试。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import unittest
+
+from arknights_db.parse.core import compute_max_stats, parse_rarity_num
+from arknights_db.parse.profile import (
+    classify_arts_special_type,
+    normalize_birthday,
+    parse_exam_rating,
+)
+from arknights_db.parse.story import parse_single_story_script
+from arknights_db.paths import DIST_DIR, VOICES_DIST_DIR
+
+
+class TestUnitParsers(unittest.TestCase):
+    def test_parse_rarity_num(self) -> None:
+        self.assertEqual(parse_rarity_num("TIER_6"), 6)
+        self.assertEqual(parse_rarity_num("TIER_1"), 1)
+        self.assertEqual(parse_rarity_num(5), 6)
+
+    def test_compute_max_stats_with_potential_and_favor(self) -> None:
+        mock_raw = {
+            "phases": [
+                {
+                    "attributesKeyFrames": [
+                        {
+                            "data": {
+                                "maxHp": 2000,
+                                "atk": 700,
+                                "def": 300,
+                                "magicResistance": 10,
+                                "cost": 20,
+                                "blockCnt": 2,
+                                "baseAttackTime": 1.2,
+                                "respawnTime": 70,
+                            }
+                        }
+                    ]
+                }
+            ],
+            "favorKeyFrames": [{"data": {"maxHp": 300, "atk": 90, "def": 0, "magicResistance": 5}}],
+            "potentialRanks": [
+                {"buff": {"attributes": {"attributeModifiers": [{"attributeType": "COST", "value": -1}]}}},
+                {"buff": {"attributes": {"attributeModifiers": [{"attributeType": "COST", "value": -1}]}}},
+                {"buff": {"attributes": {"attributeModifiers": [{"attributeType": "RESPAWN_TIME", "value": -4}]}}},
+            ],
+        }
+        stats = compute_max_stats(mock_raw)
+        self.assertEqual(stats["max_hp"], 2300)
+        self.assertEqual(stats["max_atk"], 790)
+        self.assertEqual(stats["max_pot_dp_cost"], 18)
+        self.assertEqual(stats["max_pot_block"], 2)
+        self.assertEqual(stats["respawn_time"], 66)
+
+    def test_exam_rating_and_encrypted_arts_semantics(self) -> None:
+        self.assertEqual(parse_exam_rating("卓越"), ("卓越", 5))
+        self.assertEqual(parse_exam_rating("■■"), ("■■", None))
+        self.assertEqual(normalize_birthday("12月23日"), "12-23")
+
+        self.assertEqual(
+            classify_arts_special_type("■■", "逻各斯", "感染者", False, set(), {"逻各斯"}),
+            "加密_超常规/机密",
+        )
+        self.assertEqual(
+            classify_arts_special_type("■■", "灰烬", "非感染者", True, {"灰烬"}, set()),
+            "加密_无适配/异界联动",
+        )
+
+    def test_main_story_strict_rule(self) -> None:
+        name_map = {"阿米娅": "char_002_amiya", "陈": "char_010_chen", "芬": "char_123_fang"}
+        # 仅立绘无对话 -> 不算；仅对话无立绘 -> 不算；立绘+对话同脚本 -> 算
+        script = """
+        [Character(name="char_002_amiya_1#5")]
+        [name="阿米娅"] 博士，准备好了吗？
+        [charslot(slot="l", name="avg_010_chen_1#1$1")]
+        [name="芬"] 报告！
+        """
+        hits = parse_single_story_script(script, name_map, {}, {})
+        self.assertEqual(hits, {"char_002_amiya"})
+
+
+class TestBuiltArtifacts(unittest.TestCase):
+    def test_sqlite_and_json_consistency(self) -> None:
+        db_path = DIST_DIR / "arknights.sqlite"
+        core_path = DIST_DIR / "operators.core.json"
+        self.assertTrue(db_path.exists(), "dist/arknights.sqlite 不存在")
+        self.assertTrue(core_path.exists(), "dist/operators.core.json 不存在")
+
+        core_data = json.loads(core_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(core_data["meta"]["unique_operators"], 440)
+        self.assertEqual(core_data["meta"]["total_records"], len(core_data["operators"]))
+
+        conn = sqlite3.connect(str(db_path))
+        try:
+            row_cnt = conn.execute("SELECT COUNT(*) FROM operators").fetchone()[0]
+            uniq_cnt = conn.execute("SELECT COUNT(DISTINCT canonical_operator_id) FROM operators").fetchone()[0]
+            self.assertEqual(row_cnt, core_data["meta"]["total_records"])
+            self.assertEqual(uniq_cnt, core_data["meta"]["unique_operators"])
+
+            # 阿米娅 3 形态去重验证
+            amiya_forms = conn.execute(
+                "SELECT char_id, profession FROM operators WHERE canonical_operator_id = 'char_002_amiya'"
+            ).fetchall()
+            self.assertEqual(len(amiya_forms), 3)
+
+            # FTS5 中文台词全文检索验证
+            fts_hits = conn.execute(
+                "SELECT DISTINCT code_name FROM operator_voices_fts WHERE operator_voices_fts MATCH '罗德岛'"
+            ).fetchall()
+            self.assertGreater(len(fts_hits), 20)
+
+            # 抽检报告中的关键干员：逻各斯、灰烬、CONFESS-47、莫菲丝
+            for name in ("逻各斯", "灰烬", "CONFESS-47", "莫菲丝", "初旬"):
+                r = conn.execute(
+                    "SELECT code_name, cn_release_date FROM operators WHERE code_name = ?", (name,)
+                ).fetchone()
+                self.assertIsNotNone(r, f"缺少干员: {name}")
+                self.assertIsNotNone(r[1], f"干员缺少实装日期: {name}")
+        finally:
+            conn.close()
+
+        # 抽检 voices 分片文件
+        self.assertTrue((VOICES_DIST_DIR / "char_002_amiya.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

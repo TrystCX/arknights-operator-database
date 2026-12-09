@@ -1,0 +1,109 @@
+/* 罗德岛暗黑战术终端视觉令牌（基于 ak.hypergryph.com 与 PRTS 实测色板） */
+:root {
+  --bg-canvas: #0e0f11;
+  --bg-topbar: #000000;
+  --bg-panel: #16181c;
+  --bg-elevated: #1e2127;
+  --bg-hover: #252930;
+
+  --line: #2b2f36;
+  --line-strong: #464c56;
+
+  --text-primary: #eceef1;
+  --text-secondary: #9aa1aa;
+  --text-muted: #6c737d;
+
+  --accent: #18d1ff;
+  --accent-deep: #0098dc;
+  --accent-ink: #000000;
+  --warn: #f2be38;
+  --danger: #e8574b;
+  --danger-bg: rgba(232, 87, 75, 0.14);
+
+  /* PRTS 官方星级色 */
+  --rarity-1: #bababa;
+  --rarity-2: #d3dc35;
+  --rarity-3: #82c5f5;
+  --rarity-4: #bf96ed;
+  --rarity-5: #efd691;
+  --rarity-6: #ff9433;
+
+  --font-body: 'Source Han Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-display: 'Oswald', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+  --topbar-h: 56px;
+  --sidebar-w: 296px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0);
+  background-size: 20px 20px;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* 细滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: #30353d;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #474e59;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

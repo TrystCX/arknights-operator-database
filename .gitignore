@@ -1,0 +1,13 @@
+# 原始缓存与最终产物
+data/
+dist/
+
+# Python 缓存与打包产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+/build/
+.venv/
+venv/
