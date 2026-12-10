@@ -1,8 +1,9 @@
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { avatarUrl } from '../api/client'
 import type { OperatorLite } from '../api/types'
 
 export function OperatorTable({ ops }: { ops: OperatorLite[] }) {
+  const location = useLocation()
   return (
     <div className="table-wrap">
       <table className="op-table">
@@ -41,7 +42,11 @@ export function OperatorTable({ ops }: { ops: OperatorLite[] }) {
                       />
                     )}
                     <div>
-                      <Link to={`/operator/${encodeURIComponent(op.char_id)}`} className="table-op-link">
+                      <Link
+                        to={`/operator/${encodeURIComponent(op.char_id)}`}
+                        state={{ backgroundLocation: location }}
+                        className="table-op-link"
+                      >
                         {op.code_name}
                       </Link>
                       {op.appellation && <span className="table-en">{op.appellation}</span>}

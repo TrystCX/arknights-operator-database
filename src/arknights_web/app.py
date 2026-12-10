@@ -2,23 +2,41 @@
 
 from __future__ import annotations
 
+import io
+import re
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image
 
-from arknights_db.paths import AVATARS_DIST_DIR, ROOT_DIR
-from arknights_web import queries
-from arknights_web.db import connect
+from arknights_db.paths import AVATARS_DIST_DIR, ILLUSTS_CACHE_DIR, ROOT_DIR
+from arknights_web import queries, story_queries
+from arknights_web.db import connect, connect_stories
 
 WEB_DIST = ROOT_DIR / "web" / "dist"
 
 app = FastAPI(title="明日方舟干员资料库", docs_url="/api/docs", openapi_url="/api/openapi.json")
 conn = connect()
+story_conn = connect_stories()
+
+
+def _require_story_db():
+    if story_conn is None:
+        raise HTTPException(status_code=503, detail="独立剧情库尚未构建，请运行 python -m arknights_db build")
+    return story_conn
 
 
 @app.get("/api/meta")
 def meta() -> dict:
-    return queries.get_meta(conn)
+    base = queries.get_meta(conn)
+    if story_conn is not None:
+        base["stories"] = story_queries.get_stories_meta(story_conn)
+    return base
 
 
 @app.get("/api/operators")
@@ -49,6 +67,11 @@ def operator_voices(char_id: str) -> list[dict]:
     return queries.get_operator_voices(conn, char_id)
 
 
+@app.get("/api/operators/{char_id}/stories")
+def operator_stories(char_id: str) -> list[dict]:
+    return story_queries.get_operator_all_stories(_require_story_db(), conn, char_id)
+
+
 @app.get("/api/search/voices")
 def search_voices(
     q: str = Query(..., min_length=1, max_length=50),
@@ -57,6 +80,99 @@ def search_voices(
     offset: int = Query(0, ge=0),
 ) -> dict:
     return queries.search_voices(conn, q, char_id=char_id, limit=limit, offset=offset)
+
+
+@app.get("/api/stories/groups")
+def story_groups(entry_type: str | None = None, q: str | None = None) -> list[dict]:
+    return story_queries.list_story_groups(_require_story_db(), entry_type=entry_type, q=q)
+
+
+@app.get("/api/stories/{story_id:path}")
+def story_reader(story_id: str) -> dict:
+    data = story_queries.get_story_reader(_require_story_db(), conn, story_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"找不到剧情: {story_id}")
+    return data
+
+
+@app.get("/api/search/stories")
+def search_stories(
+    q: str = Query(..., min_length=1, max_length=60),
+    entry_type: str | None = None,
+    char_id: str | None = None,
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    return story_queries.search_stories(
+        _require_story_db(),
+        conn,
+        q,
+        entry_type=entry_type,
+        char_id=char_id,
+        limit=limit,
+        offset=offset,
+    )
+
+
+_PORTRAIT_ID_RE = re.compile(r"^[A-Za-z0-9_+#@.-]{3,120}$")
+_ILLUST_LOCK = threading.Lock()
+_ILLUST_UA = "ArknightsDBBuilder/1.0 (local-research; Python)"
+_SKIN_RAW_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/skin/{}.png"
+_PORTRAIT_RAW_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/portrait/{}.png"
+
+
+def _fetch_bytes(url: str) -> bytes | None:
+    req = urllib.request.Request(url, headers={"User-Agent": _ILLUST_UA})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+
+
+@app.get("/api/illust")
+def operator_illust(id: str = Query(..., min_length=3, max_length=120)) -> FileResponse:
+    """按需拉取干员立绘/时装立绘原图并缓存为轻量 AVIF。"""
+    if not _PORTRAIT_ID_RE.fullmatch(id) or ".." in id:
+        raise HTTPException(status_code=400, detail="非法的立绘标识")
+
+    ILLUSTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", id) + "_v2.avif"
+    cache_path = ILLUSTS_CACHE_DIR / safe_name
+
+    if not cache_path.exists():
+        with _ILLUST_LOCK:
+            if not cache_path.exists():
+                raw_bytes: bytes | None = None
+                try:
+                    raw_bytes = _fetch_bytes(_SKIN_RAW_URL.format(urllib.parse.quote(f"{id}b", safe="")))
+                    if raw_bytes is None:
+                        raw_bytes = _fetch_bytes(_PORTRAIT_RAW_URL.format(urllib.parse.quote(id, safe="")))
+                except Exception as exc:
+                    raise HTTPException(status_code=502, detail=f"拉取立绘失败: {exc}") from exc
+
+                if raw_bytes is None:
+                    raise HTTPException(status_code=404, detail=f"未找到立绘资源: {id}")
+
+                img = Image.open(io.BytesIO(raw_bytes))
+                if img.mode not in ("RGB", "RGBA"):
+                    img = img.convert("RGBA")
+                # 自动裁去四周纯透明留白，让干员立绘主体自然居中放大
+                bbox = img.getbbox()
+                if bbox:
+                    img = img.crop(bbox)
+                img.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+                tmp_path = cache_path.with_suffix(".tmp.avif")
+                img.save(tmp_path, format="AVIF", quality=80)
+                tmp_path.replace(cache_path)
+
+    return FileResponse(
+        cache_path,
+        media_type="image/avif",
+        headers={"Cache-Control": "public, max-age=2592000"},
+    )
 
 
 class CachedStatic(StaticFiles):

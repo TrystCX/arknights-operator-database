@@ -40,6 +40,11 @@ export interface OperatorLite {
   max_res: number
   illustrator: string
   avatar_path: string | null
+  aliases?: string[]
+  skin_count: number
+  skin_brands: string[]
+  garrison_appeared: boolean
+  garrison_phases: string[]
 }
 
 export interface FacetValue {
@@ -57,6 +62,12 @@ export interface Meta {
   unique_operators: number
   latest_release: string
   voice_lines: number
+  stories?: {
+    total_groups: number
+    total_stories: number
+    total_lines: number
+    by_type: Record<string, number>
+  }
 }
 
 export interface Talent {
@@ -93,6 +104,27 @@ export interface RelatedOperator {
   is_class_change: boolean
 }
 
+export interface IllustItem {
+  label: string
+  portrait_id: string
+  illust_id: string
+  skin_id: string
+  illustrators?: string[]
+}
+
+export interface SkinItem {
+  skin_id: string
+  skin_name: string
+  brand_id: string
+  brand_name: string
+  group_name: string
+  portrait_id: string
+  illustrators: string[]
+  obtain_approach: string
+  description: string
+  dialog: string
+}
+
 export interface OperatorDetail extends OperatorLite {
   trait_text: string
   respawn_time: number
@@ -112,6 +144,8 @@ export interface OperatorDetail extends OperatorLite {
   story_appearances: { story_type: string; chapter_id: string; chapter_name: string; stage_count: number }[]
   related: RelatedOperator[]
   voice_count: number
+  default_illusts: IllustItem[]
+  skins: SkinItem[]
 }
 
 export interface VoiceLine {
@@ -147,4 +181,79 @@ export interface TimelineEvent {
   record_count: number
   rep_operators: TimelineRepOperator[]
   operator_names: string[]
+}
+
+export interface StoryLineItem {
+  line_no: number
+  line_type: 'dialogue' | 'narration' | 'decision' | 'subtitle' | string
+  speaker: string | null
+  person_id: string | null
+  char_id: string | null
+  code_name?: string | null
+  avatar_path: string | null
+  text: string
+  is_hit?: boolean
+}
+
+export interface StorySearchHit {
+  story_id: string
+  line_no: number
+  group_id: string
+  group_name: string
+  entry_type: 'main' | 'ss' | 'mini' | 'memory' | string
+  story_code: string
+  story_name: string
+  avg_tag: string
+  context: StoryLineItem[]
+}
+
+export interface StorySummary {
+  story_id: string
+  story_code: string
+  story_name: string
+  avg_tag: string
+  line_count: number
+}
+
+export interface StoryGroup {
+  group_id: string
+  group_name: string
+  entry_type: 'main' | 'ss' | 'mini' | 'memory' | string
+  start_time: number
+  story_count: number
+  stories: StorySummary[]
+}
+
+export interface StoryCastMember {
+  person_id: string
+  char_id: string
+  code_name: string
+  avatar_path: string | null
+  rarity_num: number
+  line_count: number
+  has_sprite: boolean
+}
+
+export interface StoryReaderData {
+  story_id: string
+  group_id: string
+  group_name: string
+  entry_type: 'main' | 'ss' | 'mini' | 'memory' | string
+  story_code: string
+  story_name: string
+  avg_tag: string
+  line_count: number
+  prev_story: { story_id: string; story_code: string; story_name: string; avg_tag: string } | null
+  next_story: { story_id: string; story_code: string; story_name: string; avg_tag: string } | null
+  cast: StoryCastMember[]
+  lines: StoryLineItem[]
+}
+
+export interface OperatorStoryGroup {
+  group_id: string
+  group_name: string
+  entry_type: 'main' | 'ss' | 'mini' | 'memory' | string
+  start_time: number
+  total_lines: number
+  stories: (StorySummary & { has_sprite: boolean })[]
 }

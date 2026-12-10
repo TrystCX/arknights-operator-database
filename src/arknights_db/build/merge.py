@@ -8,8 +8,9 @@ from arknights_db.parse.filters import (
     load_excel_json,
 )
 from arknights_db.parse.profile import build_illustrator_map, parse_profile_record
-from arknights_db.parse.prts_parser import parse_prts_release_table
-from arknights_db.parse.story import extract_main_story_appearances
+from arknights_db.parse.prts_parser import parse_garrison_pools, parse_prts_release_table
+from arknights_db.parse.skins import parse_operator_skins
+from arknights_db.parse.story import extract_main_story_appearances, resolve_story_identities
 from arknights_db.parse.voices import parse_all_voices
 
 COLLAB_KEYWORDS = (
@@ -154,13 +155,25 @@ def build_unified_dataset() -> dict:
     uniequip_table = load_excel_json("uniequip_table.json")
     charword_table = load_excel_json("charword_table.json")
     story_review_table = load_excel_json("story_review_table.json")
+    activity_table = load_excel_json("activity_table.json")
 
     sub_prof_dict = build_sub_profession_dict(uniequip_table)
     regular_chars = collect_regular_characters(char_table, patch_table, char_meta)
     prts_releases = parse_prts_release_table()
+    garrison_map = parse_garrison_pools(regular_chars, activity_table)
+    skins_by_char = parse_operator_skins(regular_chars, skin_table)
     illustrator_map = build_illustrator_map(skin_table)
     cv_by_char, voices_by_char = parse_all_voices(charword_table)
-    main_story_map = extract_main_story_appearances(regular_chars, story_review_table)
+    story_resolution = resolve_story_identities(
+        regular_chars,
+        story_review_table=story_review_table,
+        handbook_table=handbook_table,
+    )
+    main_story_map = extract_main_story_appearances(
+        regular_chars,
+        story_review_table,
+        resolution=story_resolution,
+    )
 
     hb_dict = handbook_table.get("handbookDict", {})
     operators: list[dict] = []
@@ -199,10 +212,25 @@ def build_unified_dataset() -> dict:
         person_id = fc.alter_base_char_id or fc.canonical_operator_id
         story_apps = main_story_map.get(person_id, [])
         story_chapters = [s["chapter_name"] for s in story_apps]
+        raw_aliases = story_resolution.person_aliases.get(person_id, [])
+        aliases = [
+            a["name"]
+            for a in raw_aliases
+            if a["name"] not in (core["code_name"], core.get("appellation"))
+        ]
+        skin_info = skins_by_char.get(cid, {})
+        g_phases = garrison_map.get(cid, [])
 
         operators.append(
             {
                 **core,
+                "aliases": aliases,
+                "skin_count": skin_info.get("skin_count", 0),
+                "skin_brands": skin_info.get("skin_brands", []),
+                "default_illusts": skin_info.get("default_illusts", []),
+                "skins": skin_info.get("skins", []),
+                "garrison_appeared": len(g_phases) > 0,
+                "garrison_phases": g_phases,
                 "canonical_operator_id": fc.canonical_operator_id,
                 "is_class_change": fc.is_class_change,
                 "class_change_label": fc.class_change_label,
@@ -232,5 +260,6 @@ def build_unified_dataset() -> dict:
     return {
         "sub_professions": list(sub_prof_dict.values()),
         "story_review_table": story_review_table,
+        "story_resolution": story_resolution,
         "operators": operators,
     }

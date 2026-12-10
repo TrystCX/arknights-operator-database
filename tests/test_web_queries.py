@@ -65,6 +65,28 @@ class TestWebQueries(unittest.TestCase):
         self.assertTrue(w["main_story_appeared"])
         self.assertEqual(w["main_story_chapters"], wis["main_story_chapters"])
 
+        # 剧情真名/别称写入主库用于搜索：如 银灰 含 恩希欧迪斯，白铁 含 费斯特 且命中主线
+        lite_by_id = {op["char_id"]: op for op in queries.list_operators_lite(self.conn)}
+        self.assertIn("恩希欧迪斯", lite_by_id["char_172_svrash"]["aliases"])
+        self.assertIn("费斯特", lite_by_id["char_4072_ironmn"]["aliases"])
+        self.assertTrue(lite_by_id["char_4072_ironmn"]["main_story_appeared"])
+
+        # 皮肤数、品牌系列与卫戍协议 5 期字段校验
+        self.assertEqual(lite_by_id["char_002_amiya"]["skin_count"], 6)
+        self.assertEqual(lite_by_id["char_172_svrash"]["skin_count"], 3)
+        self.assertIn("珊瑚海岸", lite_by_id["char_172_svrash"]["skin_brands"])
+        self.assertTrue(lite_by_id["char_172_svrash"]["garrison_appeared"])
+        self.assertIn("一期(2024初版)", lite_by_id["char_172_svrash"]["garrison_phases"])
+
+        sv_detail = queries.get_operator_detail(self.conn, "char_172_svrash")
+        self.assertIsNotNone(sv_detail)
+        self.assertGreaterEqual(len(sv_detail["default_illusts"]), 2)
+        self.assertEqual(len(sv_detail["skins"]), 3)
+
+        facets = queries.get_facets(self.conn)
+        self.assertEqual(len(facets["garrison_phases"]), 5)
+        self.assertEqual(sum(x["count"] for x in facets["skin_count"]), len(lite_by_id))
+
         # tags 不含空字符串
         for op in queries.list_operators_lite(self.conn):
             self.assertNotIn("", op["tags"])

@@ -73,7 +73,12 @@ CREATE TABLE operators (
     main_story_appeared INTEGER NOT NULL,
     main_story_chapters_json TEXT,
     voice_count INTEGER NOT NULL,
-    avatar_path TEXT
+    avatar_path TEXT,
+    aliases_json TEXT,
+    skin_count INTEGER NOT NULL,
+    skin_brands_json TEXT,
+    garrison_appeared INTEGER NOT NULL,
+    garrison_phases_json TEXT
 );
 
 CREATE INDEX idx_ops_canonical ON operators(canonical_operator_id);
@@ -85,6 +90,8 @@ CREATE INDEX idx_ops_race ON operators(race);
 CREATE INDEX idx_ops_gender ON operators(gender);
 CREATE INDEX idx_ops_main_story ON operators(main_story_appeared);
 CREATE INDEX idx_ops_arts ON operators(exam_originium_arts_assimilation, arts_special_type);
+CREATE INDEX idx_ops_skin_count ON operators(skin_count);
+CREATE INDEX idx_ops_garrison ON operators(garrison_appeared);
 
 CREATE TABLE operator_details (
     char_id TEXT PRIMARY KEY REFERENCES operators(char_id) ON DELETE CASCADE,
@@ -92,7 +99,9 @@ CREATE TABLE operator_details (
     skills_json TEXT NOT NULL,
     modules_json TEXT NOT NULL,
     profile_stories_json TEXT NOT NULL,
-    cv_json TEXT NOT NULL
+    cv_json TEXT NOT NULL,
+    default_illusts_json TEXT NOT NULL,
+    skins_json TEXT NOT NULL
 );
 
 CREATE TABLE operator_story_appearances (
@@ -259,6 +268,11 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                     json.dumps(op["main_story_chapters"], ensure_ascii=False),
                     op["voice_count"],
                     op.get("avatar_path"),
+                    json.dumps(op.get("aliases", []), ensure_ascii=False),
+                    int(op.get("skin_count", 0)),
+                    json.dumps(op.get("skin_brands", []), ensure_ascii=False),
+                    int(bool(op.get("garrison_appeared", False))),
+                    json.dumps(op.get("garrison_phases", []), ensure_ascii=False),
                 )
             )
 
@@ -270,6 +284,8 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                     json.dumps(op["modules"], ensure_ascii=False),
                     json.dumps(op["profile_stories"], ensure_ascii=False),
                     json.dumps(op["cv"], ensure_ascii=False),
+                    json.dumps(op.get("default_illusts", []), ensure_ascii=False),
+                    json.dumps(op.get("skins", []), ensure_ascii=False),
                 )
             )
 
@@ -304,11 +320,11 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                 )
 
         conn.executemany(
-            f"INSERT INTO operators VALUES ({','.join(['?'] * 61)})",
+            f"INSERT INTO operators VALUES ({','.join(['?'] * 66)})",
             op_rows,
         )
         conn.executemany(
-            "INSERT INTO operator_details VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO operator_details VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             detail_rows,
         )
         conn.executemany(

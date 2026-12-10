@@ -1,4 +1,16 @@
-import type { Facets, Meta, OperatorDetail, OperatorLite, TimelineEvent, VoiceHit, VoiceLine } from './types'
+import type {
+  Facets,
+  Meta,
+  OperatorDetail,
+  OperatorLite,
+  OperatorStoryGroup,
+  StoryGroup,
+  StoryReaderData,
+  StorySearchHit,
+  TimelineEvent,
+  VoiceHit,
+  VoiceLine,
+} from './types'
 
 async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, { signal })
@@ -22,13 +34,36 @@ export const api = {
   timeline: () => get<TimelineEvent[]>('/api/timeline'),
   operator: (id: string) => get<OperatorDetail>(`/api/operators/${encodeURIComponent(id)}`),
   voices: (id: string) => get<VoiceLine[]>(`/api/operators/${encodeURIComponent(id)}/voices`),
+  operatorStories: (id: string) => get<OperatorStoryGroup[]>(`/api/operators/${encodeURIComponent(id)}/stories`),
   searchVoices: (q: string, offset: number, signal?: AbortSignal) =>
     get<{ total: number; items: VoiceHit[] }>(
       `/api/search/voices?q=${encodeURIComponent(q)}&limit=30&offset=${offset}`,
       signal,
     ),
+  storyGroups: (entryType?: string, q?: string) => {
+    const p = new URLSearchParams()
+    if (entryType) p.set('entry_type', entryType)
+    if (q) p.set('q', q)
+    const qs = p.toString()
+    return get<StoryGroup[]>(`/api/stories/groups${qs ? `?${qs}` : ''}`)
+  },
+  storyReader: (storyId: string) => get<StoryReaderData>(`/api/stories/${storyId}`),
+  searchStories: (
+    q: string,
+    opts: { entryType?: string; charId?: string; offset?: number },
+    signal?: AbortSignal,
+  ) => {
+    const p = new URLSearchParams({ q, limit: '20', offset: String(opts.offset ?? 0) })
+    if (opts.entryType) p.set('entry_type', opts.entryType)
+    if (opts.charId) p.set('char_id', opts.charId)
+    return get<{ total: number; items: StorySearchHit[] }>(`/api/search/stories?${p.toString()}`, signal)
+  },
 }
 
 export function avatarUrl(path: string | null): string | undefined {
   return path ? `/${path}` : undefined
+}
+
+export function illustUrl(portraitId: string | null | undefined): string | undefined {
+  return portraitId ? `/api/illust?id=${encodeURIComponent(portraitId)}` : undefined
 }

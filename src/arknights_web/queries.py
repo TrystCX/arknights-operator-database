@@ -10,8 +10,11 @@ JSON_COLUMNS = {
     "acq_tier2_json": "acq_tier2_list",
     "tags_json": "tags",
     "main_story_chapters_json": "main_story_chapters",
+    "aliases_json": "aliases",
+    "skin_brands_json": "skin_brands",
+    "garrison_phases_json": "garrison_phases",
 }
-BOOL_COLUMNS = ("is_class_change", "is_alter", "is_collab", "is_limited", "main_story_appeared")
+BOOL_COLUMNS = ("is_class_change", "is_alter", "is_collab", "is_limited", "main_story_appeared", "garrison_appeared")
 
 LITE_COLUMNS = [
     "char_id", "canonical_operator_id", "code_name", "appellation", "rarity_num",
@@ -21,7 +24,8 @@ LITE_COLUMNS = [
     "arts_special_type", "cn_release_date", "acq_tier1", "acq_tier2_json", "tags_json",
     "is_class_change", "class_change_label", "is_alter", "alter_base_char_id", "is_collab",
     "is_limited", "main_story_appeared", "max_pot_dp_cost", "max_pot_block", "max_hp",
-    "max_atk", "max_def", "max_res", "illustrator", "avatar_path",
+    "max_atk", "max_def", "max_res", "illustrator", "avatar_path", "aliases_json",
+    "skin_count", "skin_brands_json", "garrison_appeared", "garrison_phases_json",
 ]
 
 EXAM_FIELDS = [
@@ -77,12 +81,12 @@ def get_facets(conn: sqlite3.Connection) -> dict:
     """各维度取值与计数；多值字段（标签、获取方式）逐值计数。"""
     ops = list_operators_lite(conn)
     single = ["rarity_num", "profession", "position", "faction", "race", "birthplace",
-              "gender", "is_infected", "arts_special_type", "acq_tier1", *EXAM_FIELDS]
+              "gender", "is_infected", "arts_special_type", "acq_tier1", "skin_count", *EXAM_FIELDS]
     facets: dict[str, list[dict]] = {}
     for field in single:
         cnt = Counter(op[field] for op in ops if op[field] not in (None, ""))
         facets[field] = [{"value": v, "count": c} for v, c in cnt.most_common()]
-    for field in ("tags", "acq_tier2_list"):
+    for field in ("tags", "acq_tier2_list", "skin_brands", "garrison_phases"):
         cnt = Counter(v for op in ops for v in op[field])
         facets[field] = [{"value": v, "count": c} for v, c in cnt.most_common()]
     years = Counter((op["cn_release_date"] or "")[:4] for op in ops if op["cn_release_date"])
@@ -111,6 +115,8 @@ def get_operator_detail(conn: sqlite3.Connection, char_id: str) -> dict | None:
         op["modules"] = json.loads(det["modules_json"])
         op["profile_stories"] = json.loads(det["profile_stories_json"])
         op["cv"] = json.loads(det["cv_json"])
+        op["default_illusts"] = json.loads(det["default_illusts_json"])
+        op["skins"] = json.loads(det["skins_json"])
 
     op["story_appearances"] = [
         dict(r) for r in conn.execute(

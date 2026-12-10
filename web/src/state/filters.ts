@@ -37,6 +37,9 @@ export const DIMENSIONS: DimensionDef[] = [
   { key: 'arts', label: '源石技艺适应性', get: (o) => s(o.exam_originium_arts_assimilation) },
   { key: 'year', label: '实装年份', get: (o) => s(o.cn_release_date?.slice(0, 4)) },
   { key: 'acq', label: '获取方式', get: (o) => o.acq_tier2_list, multi: true },
+  { key: 'garrison', label: '卫戍协议期次', get: (o) => o.garrison_phases ?? [], multi: true },
+  { key: 'skin_cnt', label: '皮肤数量', get: (o) => [`${o.skin_count ?? 0}套`] },
+  { key: 'skin_brand', label: '服装制造系列', get: (o) => o.skin_brands ?? [], multi: true },
   {
     key: 'flag',
     label: '标记',
@@ -44,6 +47,7 @@ export const DIMENSIONS: DimensionDef[] = [
     get: (o) =>
       [
         o.main_story_appeared && '主线登场',
+        o.garrison_appeared && '卫戍协议登场',
         o.is_alter && '异格',
         o.is_collab && '联动',
         o.is_limited && '限定',
@@ -269,7 +273,11 @@ function matchesProfessionTree(op: OperatorLite, state: FilterState, subToProf?:
 export function matches(op: OperatorLite, state: FilterState, subToProf?: Map<string, string>): boolean {
   if (state.q) {
     const q = state.q.trim().toLowerCase()
-    if (q && !op.code_name.toLowerCase().includes(q) && !op.appellation.toLowerCase().includes(q)) return false
+    if (q) {
+      const hitName = op.code_name.toLowerCase().includes(q) || op.appellation.toLowerCase().includes(q)
+      const hitAlias = (op.aliases ?? []).some((a) => a.toLowerCase().includes(q))
+      if (!hitName && !hitAlias) return false
+    }
   }
   if (state.costMin !== '' && op.max_pot_dp_cost < Number(state.costMin)) return false
   if (state.costMax !== '' && op.max_pot_dp_cost > Number(state.costMax)) return false
@@ -376,4 +384,24 @@ export function fromSearchParams(p: URLSearchParams): FilterState {
   }
   for (const k of (p.get('and') ?? '').split(',').filter(Boolean)) st.and[k] = true
   return st
+}
+
+const LAST_SEARCH_KEY = 'arknights_last_search_qs'
+
+export function saveLastSearch(params: URLSearchParams): void {
+  try {
+    const qs = params.toString()
+    if (qs) sessionStorage.setItem(LAST_SEARCH_KEY, `?${qs}`)
+    else sessionStorage.removeItem(LAST_SEARCH_KEY)
+  } catch {
+    /* 隐私模式等环境忽略 storage 异常 */
+  }
+}
+
+export function loadLastSearch(): string {
+  try {
+    return sessionStorage.getItem(LAST_SEARCH_KEY) ?? ''
+  } catch {
+    return ''
+  }
 }

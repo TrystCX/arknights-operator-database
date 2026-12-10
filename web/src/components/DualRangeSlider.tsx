@@ -1,4 +1,5 @@
 interface Props {
+  label: string
   min: number
   max: number
   valueMin: number
@@ -9,25 +10,28 @@ interface Props {
 }
 
 /**
- * 双节点范围滑块：用于满潜部署费用等数值区间拖动筛选
+ * 双节点范围滑块：未筛选时保持低存在感中性灰，拖动收窄区间后才点亮强调色
  */
-export function DualRangeSlider({ min, max, valueMin, valueMax, unit = '费', onChange, onReset }: Props) {
+export function DualRangeSlider({ label, min, max, valueMin, valueMax, unit = '费', onChange, onReset }: Props) {
   const span = Math.max(1, max - min)
   const leftPct = ((valueMin - min) / span) * 100
   const rightPct = ((valueMax - min) / span) * 100
   const isFiltered = valueMin > min || valueMax < max
 
   return (
-    <div className="dual-slider-wrap">
+    <div className={`dual-slider-wrap${isFiltered ? ' is-active' : ''}`}>
       <div className="dual-slider-head">
-        <span className="dual-slider-readout num">
-          {valueMin} – {valueMax} {unit}
-        </span>
-        {isFiltered && (
-          <button type="button" className="sub-drawer-close" onClick={onReset}>
-            重置
-          </button>
-        )}
+        <span className="dual-slider-label">{label}</span>
+        <div className="dual-slider-right">
+          <span className="dual-slider-readout num">
+            {valueMin} – {valueMax} {unit}
+          </span>
+          {isFiltered && (
+            <button type="button" className="sub-drawer-close" onClick={onReset}>
+              重置
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="dual-slider-track-box">
@@ -62,12 +66,6 @@ export function DualRangeSlider({ min, max, valueMin, valueMax, unit = '费', on
             onChange(valueMin, v)
           }}
         />
-      </div>
-
-      <div className="dual-slider-ticks num">
-        <span>{min}</span>
-        <span>{Math.round((min + max) / 2)}</span>
-        <span>{max}</span>
       </div>
     </div>
   )

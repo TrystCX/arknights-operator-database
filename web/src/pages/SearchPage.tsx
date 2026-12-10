@@ -15,8 +15,10 @@ import {
   emptyFilter,
   facetCounts,
   fromSearchParams,
+  loadLastSearch,
   matches,
   removeChip,
+  saveLastSearch,
   sortOps,
   toSearchParams,
   toggleExclude,
@@ -27,6 +29,7 @@ import {
 
 const RARITY_ORDER = ['6', '5', '4', '3', '2', '1']
 const EXAM_ORDER = ['卓越', '优良', '标准', '普通', '缺陷', '■■', '未检测']
+const GARRISON_ORDER = ['一期(2024初版)', '二期·上半', '二期·下半', '三期·上半', '三期·下半']
 
 const SECTIONS: {
   title: string
@@ -46,6 +49,13 @@ const SECTIONS: {
     defaultOpen: false,
     compactFold: true,
     dims: ['flag', 'acq'],
+  },
+  {
+    title: '卫戍协议与时装',
+    subtitle: '默认折叠，点击展开',
+    defaultOpen: false,
+    compactFold: true,
+    dims: ['garrison', 'skin_cnt', 'skin_brand'],
   },
   {
     title: '档案与综合体检',
@@ -70,6 +80,8 @@ const SECTIONS: {
 
 function orderValues(dimKey: string, counts: Map<string, number>, allValues: string[]): string[] {
   if (dimKey === 'rarity') return RARITY_ORDER.filter((v) => allValues.includes(v))
+  if (dimKey === 'garrison') return GARRISON_ORDER.filter((v) => allValues.includes(v))
+  if (dimKey === 'skin_cnt') return [...allValues].sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
   if (dimKey === 'year') return [...allValues].sort((a, b) => b.localeCompare(a))
   if (['arts', 'combat', 'strength', 'mobility', 'resilience', 'tactics'].includes(dimKey)) {
     return [...allValues].sort((a, b) => {
@@ -92,8 +104,25 @@ export function SearchPage() {
 
   const filter = useMemo(() => fromSearchParams(searchParams), [searchParams])
 
+  // 初次进入无参 `/` 时，自动还原离开前的筛选条件；若本身带参则同步记下
+  useEffect(() => {
+    const cur = searchParams.toString()
+    if (cur) {
+      saveLastSearch(searchParams)
+      return
+    }
+    const saved = loadLastSearch()
+    if (saved) {
+      setSearchParams(new URLSearchParams(saved), { replace: true })
+    }
+    // 仅在组件挂载时检查一次，后续清空条件由 updateFilter 显式清除
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const updateFilter = (next: FilterState) => {
-    setSearchParams(toSearchParams(next), { replace: true })
+    const nextParams = toSearchParams(next)
+    saveLastSearch(nextParams)
+    setSearchParams(nextParams, { replace: true })
   }
 
   useEffect(() => {
@@ -188,11 +217,14 @@ export function SearchPage() {
         <div className="sidebar-head">
           <span className="sidebar-title">多维条件筛选</span>
           <div style={{ display: 'flex', gap: 6 }}>
-            {countActive > 0 && (
-              <button type="button" className="btn-ghost" onClick={() => updateFilter(emptyFilter())}>
-                重置全部
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={countActive === 0}
+              onClick={() => updateFilter(emptyFilter())}
+            >
+              重置全部
+            </button>
             {drawerOpen && (
               <button type="button" className="btn-accent" onClick={() => setDrawerOpen(false)}>
                 完成
@@ -304,8 +336,8 @@ export function SearchPage() {
               </div>
 
               <div className="facet-group">
-                <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>满潜部署费用</div>
                 <DualRangeSlider
+                  label="满潜部署费用"
                   min={costBounds.min}
                   max={costBounds.max}
                   valueMin={curCostMin}
@@ -398,8 +430,8 @@ export function SearchPage() {
             <input
               type="search"
               className="search-input"
-              placeholder="输入干员中文代号或英文代号搜索…"
-              aria-label="搜索干员代号"
+              placeholder="输入代号、英文名或剧情真名/别称（如 恩希欧迪斯）搜索…"
+              aria-label="搜索干员代号或剧情别称"
               value={filter.q}
               onChange={(e) => updateFilter({ ...filter, q: e.target.value })}
             />

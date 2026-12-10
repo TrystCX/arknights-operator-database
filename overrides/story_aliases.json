@@ -1,5 +1,5 @@
 {
-  "_comment": "主线与全剧情化名/真名映射表（统一归属到角色本体 person_id，本体与全部异格共享登场记录）",
+  "_comment": "剧情别名与历史立绘人工覆写（高优先级种子 + 黑白名单；自动挖掘结果会在此基础上叠加且不破坏手动修正）",
   "speaker_aliases": {
     "阿米娅": "char_002_amiya",
     "凯尔希": "char_003_kalts",
@@ -38,7 +38,7 @@
     "洛洛": "char_4040_rockr",
     "凯瑟琳": "char_4162_cathy",
     "诺威尔": "char_4173_nowell",
-    "娜斯提": "char_4198_christ",
+    "娜斯提": "char_4212_nasti",
     "明椒": "char_4071_peper",
     "Mon3tr": "char_4179_monstr"
   },
@@ -47,6 +47,33 @@
     "char_1001_amiya2": "char_002_amiya",
     "char_1037_amiya3": "char_002_amiya",
     "char_1035_wisdel": "char_113_cqbw",
-    "char_1019_siege2": "char_112_siege"
-  }
+    "char_1019_siege2": "char_112_siege",
+    "char_1502_crowns": "char_1502_crosly",
+    "npc_10002": "char_4179_monstr"
+  },
+  "blocked_speakers": [
+    "Frost",
+    "PRTS",
+    "博士",
+    "？？？",
+    "???",
+    "Sharp",
+    "Stormeye",
+    "Pith",
+    "Touch"
+  ],
+  "blocked_sprites": [
+    "char_empty",
+    "char_013_riop",
+    "char_014_riope",
+    "char_015_lmg",
+    "char_016_medic",
+    "char_1002_nsabr_1",
+    "char_1002_nsabr_2",
+    "char_1011_wizard_1",
+    "npc_2003_frost",
+    "npc_2003_frost_rock",
+    "npc_2004_alty"
+  ],
+  "blocked_pairs": []
 }

@@ -12,7 +12,13 @@ from arknights_db.parse.profile import (
     normalize_birthday,
     parse_exam_rating,
 )
-from arknights_db.parse.story import parse_single_story_script
+from arknights_db.parse.story import (
+    StoryFocusTracker,
+    direct_match_sprite,
+    is_generic_speaker,
+    normalize_sprite_base,
+    parse_single_story_script,
+)
 from arknights_db.paths import DIST_DIR, VOICES_DIST_DIR
 
 
@@ -81,6 +87,37 @@ class TestUnitParsers(unittest.TestCase):
         """
         hits = parse_single_story_script(script, name_map, {}, {})
         self.assertEqual(hits, {"char_002_amiya"})
+
+    def test_focus_tracker_and_sprite_normalization(self) -> None:
+        self.assertEqual(normalize_sprite_base("avg_1012_skadiSP_1#4$1"), "avg_1012_skadisp")
+        self.assertEqual(normalize_sprite_base("avgnew_173_slchan_1#1$1"), "avgnew_173_slchan")
+        self.assertEqual(normalize_sprite_base("char_empty"), "")
+
+        c2p = {
+            "char_003_kalts": "char_003_kalts",
+            "char_4067_lolxh": "char_4067_lolxh",
+            "char_458_rfrost": "char_458_rfrost",
+        }
+        n2p = {"003": "char_003_kalts", "4067": "char_4067_lolxh", "458": "char_458_rfrost"}
+        self.assertEqual(direct_match_sprite("char_003_kaltsn07", c2p, {}, num_to_person=n2p), "char_003_kalts")
+        self.assertEqual(direct_match_sprite("avg_lolxh_4067", c2p, {}, num_to_person=n2p), "char_4067_lolxh")
+        # 绝不能把 avg_npc_458 误匹配为 458 号干员
+        self.assertIsNone(direct_match_sprite("avg_npc_458", c2p, {}, num_to_person=n2p))
+
+        tracker = StoryFocusTracker()
+        tracker.feed_directive('[Character(name="avg_172_svrash_1", name2="avg_206_gnosis_1", focus=2)]')
+        self.assertEqual(tracker.current_focus_sprite(), "avg_206_gnosis")
+        tracker.feed_directive('[charslot(slot="l", name="avg_npc_001")]')
+        tracker.feed_directive('[charslot(slot="r", name="avg_4065_judge_1", focus="r")]')
+        self.assertEqual(tracker.current_focus_sprite(), "avg_4065_judge")
+        tracker.feed_directive('[charslot(slot="r", focus="l,r")]')
+        self.assertIsNone(tracker.current_focus_sprite())
+
+        self.assertTrue(is_generic_speaker("年轻的贵族"))
+        self.assertTrue(is_generic_speaker("居民A"))
+        self.assertTrue(is_generic_speaker("父亲"))
+        self.assertFalse(is_generic_speaker("恩希欧迪斯"))
+        self.assertFalse(is_generic_speaker("拉维妮娅"))
 
 
 class TestBuiltArtifacts(unittest.TestCase):

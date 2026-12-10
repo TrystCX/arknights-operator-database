@@ -23,6 +23,9 @@ WIKI_PAGES = {
 PARSED_HTML_PAGES = {
     "release_dates_html": "干员上线时间一览",
     "operator_list_html": "干员一览",
+    "garrison_p1_html": "卫戍协议/2024/PRTS卫戍记录",
+    "garrison_p2_1_html": "卫戍协议：盟约/PRTS盟约记录/干员数据库",
+    "garrison_p2_2_html": "卫戍协议：盟约 下半/PRTS盟约记录/干员数据库",
 }
 
 

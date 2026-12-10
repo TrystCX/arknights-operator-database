@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
-from arknights_db.paths import DIST_DIR
+from arknights_db.paths import DIST_DIR, STORIES_DB_PATH
 
 REPORT_EXAM_BENCHMARK = {
     "逻各斯": ("标准", "卓越", "标准", "优良", "卓越", "encrypted", "加密_超常规/机密"),
@@ -132,3 +133,96 @@ def generate_quality_report(dataset: dict | None = None) -> tuple[Path, bool]:
     report_path = DIST_DIR / "quality_report.md"
     report_path.write_text("\n".join(report) + "\n", encoding="utf-8")
     return report_path, all_ok
+
+
+def generate_alias_audit_report(dataset: dict | None = None, stories_db_path: Path | None = None) -> Path | None:
+    """生成 dist/alias_audit_report.md，供人工审阅自动识别的干员真名别称、历史立绘与零剧情清单。"""
+    resolution = (dataset or {}).get("story_resolution")
+    if resolution is None:
+        return None
+
+    sdb = stories_db_path or STORIES_DB_PATH
+    op_stories: dict[str, int] = {}
+    dialogue_total = 0
+    dialogue_matched = 0
+    if sdb.exists():
+        conn = sqlite3.connect(str(sdb))
+        try:
+            dialogue_total = conn.execute("SELECT COUNT(*) FROM story_lines WHERE line_type='dialogue'").fetchone()[0]
+            dialogue_matched = conn.execute(
+                "SELECT COUNT(*) FROM story_lines WHERE line_type='dialogue' AND person_id IS NOT NULL"
+            ).fetchone()[0]
+            for pid, cnt in conn.execute(
+                "SELECT person_id, COUNT(*) FROM story_character_appearances GROUP BY person_id"
+            ):
+                op_stories[pid] = cnt
+        finally:
+            conn.close()
+
+    all_aliases: list[tuple[str, str, str, int]] = []
+    for pid, items in resolution.person_aliases.items():
+        cname = resolution.person_to_code_name.get(pid, pid)
+        for it in items:
+            all_aliases.append((cname, it["name"], it["source"], it["hits"]))
+    all_aliases.sort(key=lambda x: (-x[3], x[0], x[1]))
+
+    all_sprites: list[tuple[str, str, str, int]] = []
+    for pid, items in resolution.person_sprites.items():
+        cname = resolution.person_to_code_name.get(pid, pid)
+        for it in items:
+            all_sprites.append((cname, it["sprite"], it["source"], it["hits"]))
+    all_sprites.sort(key=lambda x: (-x[3], x[0], x[1]))
+
+    zero_ops = sorted(
+        (cname, pid)
+        for pid, cname in resolution.person_to_code_name.items()
+        if op_stories.get(pid, 0) == 0
+    )
+
+    lines = [
+        "# 《明日方舟》干员剧情别称与立绘关联审计报告",
+        "",
+        "## 1. 总体覆盖概况",
+        f"- 拥有剧情登场记录的独立干员：**{len(op_stories)} / {len(resolution.person_to_code_name)}**",
+        (
+            f"- 全剧情对话台词归属率：**{dialogue_matched} / {dialogue_total} ({dialogue_matched * 100.0 / dialogue_total:.1f}%)**"
+            if dialogue_total
+            else "- 全剧情对话统计：未检测到剧情库"
+        ),
+        f"- 有效说话人名称映射总条数：{resolution.stats.get('total_speaker_mappings', 0)}（其中非官方代号真名/别称 {len(all_aliases)} 条）",
+        f"- 有效立绘映射总条数：{resolution.stats.get('total_sprite_mappings', 0)}（其中非直连/NPC/特殊立绘 {len(all_sprites)} 条）",
+        "",
+        "> 若发现个别错配或遗漏，请直接修改 `overrides/story_aliases.json`（支持 `speaker_aliases` / `sprite_prefix_aliases` / `blocked_speakers` / `blocked_sprites` / `blocked_pairs`），然后运行 `更新数据库.bat` 或 `python -m arknights_db build` 即可保留人工修正无损重建。",
+        "",
+        f"## 2. 已识别的干员真名 / 剧情别称明细（共 {len(all_aliases)} 条，按出现句数倒序）",
+        "| 干员代号 | 剧情用名 / 真名 / 外文名 | 发现来源 | 剧情出现句数 |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for cname, alias, src, hits in all_aliases:
+        lines.append(f"| {cname} | {alias} | `{src}` | {hits} |")
+
+    lines.extend(
+        [
+            "",
+            f"## 3. 已绑定的历史立绘 / NPC 立绘 / 特殊前缀明细（共 {len(all_sprites)} 条）",
+            "| 干员代号 | 立绘基名 | 发现来源 | 焦点出现句数 |",
+            "| :--- | :--- | :--- | :--- |",
+        ]
+    )
+    for cname, sp, src, hits in all_sprites:
+        lines.append(f"| {cname} | `{sp}` | `{src}` | {hits} |")
+
+    lines.extend(
+        [
+            "",
+            f"## 4. 尚未检索到剧情登场的干员（共 {len(zero_ops)} 名）",
+            "| 干员代号 | 内部 ID |",
+            "| :--- | :--- |",
+        ]
+    )
+    for cname, pid in zero_ops:
+        lines.append(f"| {cname} | `{pid}` |")
+
+    out_path = DIST_DIR / "alias_audit_report.md"
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return out_path

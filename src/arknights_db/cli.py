@@ -11,8 +11,9 @@ from arknights_db.build.export_avatars import export_avatars
 from arknights_db.build.export_json import export_json_bundle
 from arknights_db.build.export_sqlite import export_sqlite
 from arknights_db.build.merge import build_unified_dataset
+from arknights_db.build.stories import build_stories_database
 from arknights_db.build.timeline import build_timeline_events
-from arknights_db.build.validate import generate_quality_report
+from arknights_db.build.validate import generate_alias_audit_report, generate_quality_report
 from arknights_db.fetch.avatars import fetch_avatars
 from arknights_db.fetch.gamedata import fetch_gamedata
 from arknights_db.fetch.prts import fetch_prts_all
@@ -54,6 +55,10 @@ def cmd_build() -> dict:
     core_path, voices_dir = export_json_bundle(dataset)
     print(f"[build] SQLite 已输出: {sqlite_path}")
     print(f"[build] JSON 已输出: {core_path} & {voices_dir}")
+    build_stories_database(resolution=dataset.get("story_resolution"))
+    audit_path = generate_alias_audit_report(dataset)
+    if audit_path:
+        print(f"[build] 别称与立绘审计报告已输出: {audit_path}")
     return dataset
 
 

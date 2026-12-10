@@ -22,6 +22,9 @@ SPARSE_PATHS = [
     "zh_CN/gamedata/excel/story_review_table.json",
     "zh_CN/gamedata/excel/activity_table.json",
     "zh_CN/gamedata/story/obt/main",
+    "zh_CN/gamedata/story/obt/guide",
+    "zh_CN/gamedata/story/obt/memory",
+    "zh_CN/gamedata/story/activities",
 ]
 
 
