@@ -771,7 +771,10 @@ export function SearchPage() {
     <div className={`search-workspace${sidebarCollapsed ? ' is-collapsed' : ''}`}>
       <aside className="filter-sidebar" aria-label="多维筛选面板">
         <div className="sidebar-head">
-          <span className="sidebar-title">多维条件筛选</span>
+          <div>
+            <div className="rhine-kicker mono">HR // FILTER MATRIX</div>
+            <span className="sidebar-title">多维条件筛选</span>
+          </div>
           <button
             type="button"
             className="btn-ghost"
@@ -981,7 +984,7 @@ export function SearchPage() {
 
         {error && (
           <div className="error-box" role="alert">
-            无法加载干员列表：{error}。请确认本地后端 `python -m arknights_web` 正在运行。
+            <span className="mono">[ERR_DATA_LINK]</span> 无法加载干员列表：{error}。请确认本地后端 `python -m arknights_web` 正在运行。
           </div>
         )}
 
@@ -995,7 +998,9 @@ export function SearchPage() {
 
         {ops && filtered.length === 0 && (
           <div className="empty-box">
-            <p style={{ marginTop: 0 }}>没有干员同时满足当前筛选条件。</p>
+            <p style={{ marginTop: 0 }}>
+              <span className="mono">[SYS_EMPTY]</span> 当前筛选向量无匹配干员档案。
+            </p>
             <button type="button" className="btn-accent" onClick={() => updateFilter(emptyFilter())}>
               清除所有条件
             </button>
@@ -1038,6 +1043,7 @@ export function SearchPage() {
         <div className="mobile-cat-sheet" role="dialog" aria-modal="true" aria-label={`${CATEGORY_META[mobileActiveCat].title}专项筛选`}>
           <div className="mobile-cat-sheet-head">
             <div>
+              <div className="rhine-kicker mono rhine-auth-reveal">HR // VECTOR CHANNEL</div>
               <strong className="sidebar-title">{CATEGORY_META[mobileActiveCat].title}</strong>
               <p className="mobile-cat-sheet-hint">点按包含/取消，长按 0.5 秒排除/取消</p>
             </div>

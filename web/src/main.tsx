@@ -7,6 +7,7 @@ import '@fontsource/oswald/latin-ext-700.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import './styles/rhine-tokens.css'
 import './styles/tokens.css'
 import './styles/layout.css'
 

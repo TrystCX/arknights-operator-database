@@ -82,7 +82,9 @@ export function VoiceSearchPage() {
   return (
     <div className="voices-page">
       <header className="voices-header">
+        <div className="rhine-kicker mono">SCIEN // AUDIO TELEMETRY</div>
         <h1>全干员语音全文检索</h1>
+        <div className="rl-callout-rule" aria-hidden="true" />
         <p>直连本地 SQLite FTS5 全文索引，跨全部 443 条干员记录毫秒级检索干员语音原句。</p>
       </header>
 
@@ -109,7 +111,7 @@ export function VoiceSearchPage() {
             '正在检索…'
           ) : (
             <>
-              命中 <strong className="num" style={{ color: '#fff', fontSize: 16 }}>{total}</strong> 条语音
+              命中 <strong className="num" style={{ color: 'var(--rl-ink)', fontSize: 16 }}>{total}</strong> 条语音
             </>
           )}
         </div>
@@ -117,12 +119,14 @@ export function VoiceSearchPage() {
 
       {!query && (
         <div className="empty-box">
-          输入任意关键词开始检索。支持 3 字及以上走 FTS5 高速索引，1–2 字自动回退精确子串匹配。
+          <span className="mono">[SYS_STANDBY]</span> 输入任意关键词开始检索。支持 3 字及以上走 FTS5 高速索引，1–2 字自动回退精确子串匹配。
         </div>
       )}
 
       {query && !loading && items.length === 0 && !error && (
-        <div className="empty-box">未找到包含「{query}」的干员台词。</div>
+        <div className="empty-box">
+          <span className="mono">[SYS_EMPTY]</span> 未找到包含「{query}」的干员台词记录。
+        </div>
       )}
 
       <div className="stack-list">

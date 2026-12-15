@@ -6,6 +6,7 @@ import { ClassIcon } from '../components/ClassIcon'
 import { ExamBars } from '../components/ExamBars'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useScrambleText } from '../hooks/useScrambleText'
 import { loadLastSearch } from '../state/filters'
 
 type TabKey = 'overview' | 'combat' | 'skins' | 'story' | 'voices' | 'archive'
@@ -62,6 +63,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
   useDocumentTitle(op ? `${op.code_name} · 干员档案` : '干员档案')
   useBodyScrollLock(isModal || lightboxOpen)
+  const decodedCharId = useScrambleText(op ? op.char_id.toUpperCase() : '')
 
   useEffect(() => {
     let alive = true
@@ -213,6 +215,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
       <button type="button" className="back-link" onClick={closeModal}>
         ← 返回干员检索台
       </button>
+      <span className="rhine-kicker mono rhine-auth-reveal">HR // ARCHIVE CHANNEL</span>
       <button type="button" className="detail-modal-close" aria-label="关闭干员详情弹窗" onClick={closeModal}>
         关闭 ×
       </button>
@@ -254,7 +257,11 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
     <div className="detail-page">
       {topNavBar}
 
-      <header className={`detail-hero${hasGallery ? ' hero-immersive' : ''}`}>
+      <header className={`detail-hero rl-reticle${hasGallery ? ' hero-immersive' : ''}`}>
+        <svg className="hero-datum-svg" viewBox="0 0 260 44" fill="none" aria-hidden="true">
+          <path className="rl-datum-draw" pathLength="1" d="M2 38 L34 8 H258" stroke="currentColor" strokeWidth="1" />
+          <circle cx="34" cy="8" r="2.5" fill="currentColor" />
+        </svg>
         {op.appellation && (
           <div className="hero-ghost-name" aria-hidden="true">
             {op.appellation.toUpperCase()}
@@ -305,8 +312,9 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
         <div className="hero-foreground">
           <div className="hero-info">
+            <div className="rhine-kicker mono">HR // SPECIMEN · {decodedCharId}</div>
             {op.appellation && <div className="hero-en">{op.appellation}</div>}
-            <div className="hero-title-row">
+            <div key={op.char_id} className="hero-title-row rl-redaction-wrap is-revealing">
               <h1 className="hero-name">{op.code_name}</h1>
               <span className="hero-stars" style={{ color: rarityColor }}>
                 {'★'.repeat(op.rarity_num)}

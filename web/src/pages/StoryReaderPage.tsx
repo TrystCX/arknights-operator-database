@@ -147,6 +147,7 @@ export function StoryReaderPage() {
 
       <header className="reader-header">
         <div className="reader-header-meta">
+          <span className="rhine-kicker mono">SCIEN // TRANSCRIPT</span>
           <span className={`tl-type-tag type-${data.entry_type === 'memory' ? 'mini' : data.entry_type}`}>
             {TYPE_LABEL[data.entry_type] ?? data.entry_type}
           </span>
@@ -173,7 +174,7 @@ export function StoryReaderPage() {
                   >
                     {src && <img src={src} alt="" width={24} height={24} />}
                     <span>{c.code_name}</span>
-                    <span className="num" style={{ fontSize: 12, color: isActive ? '#000' : 'var(--text-muted)' }}>
+                    <span className="num" style={{ fontSize: 12, color: isActive ? 'var(--rl-ink-inverse)' : 'var(--text-muted)' }}>
                       {c.line_count}
                     </span>
                   </button>

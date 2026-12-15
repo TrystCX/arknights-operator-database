@@ -1,0 +1,453 @@
+/* ==========================================================================
+   RHINE LAB DESIGN SYSTEM · DUAL-AXIS TOKENS & UTILITIES (v2.0)
+   Axes:
+     - Variant: [data-rhine-theme="corporate" | "lone-trail" | "dorothy"]
+     - Mode:    [data-rhine-mode="light" | "dark"]
+   ========================================================================== */
+
+:root {
+  /* 几何约束：锐角网格 × 局部精密圆弧 */
+  --rl-radius-none: 0px;
+  --rl-radius-micro: 2px;
+  --rl-radius-pill: 9999px;
+
+  /* 四层分层时序预算 */
+  --rl-ease-mech: cubic-bezier(0.22, 1, 0.36, 1);
+  --rl-dur-micro-fast: 150ms;
+  --rl-dur-micro-panel: 200ms;
+  --rl-dur-micro-modal: 300ms;
+  --rl-dur-decode: 460ms;
+  --rl-dur-flicker: 240ms;
+  --rl-dur-streamline: 750ms;
+
+  --rl-dur-snap: 150ms;
+  --rl-dur-panel: 240ms;
+
+  --rl-container-max: 1360px;
+  --rl-topbar-height: 54px;
+  --rl-signal-crt-optional: #5be39c;
+
+  --rl-font-display: 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rl-font-sans: 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* ==========================================================================
+   VARIANT A: CORPORATE LAB OS (莱茵公司本体 · Dieter Rams 工业理性)
+   ========================================================================== */
+:root,
+[data-rhine-theme='corporate'],
+[data-rhine-theme='corporate'][data-rhine-mode='light'] {
+  color-scheme: light;
+
+  --rl-font-display: 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rl-font-sans: 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --rl-bg: #eae5e1;
+  --rl-surface: #f4f1ee;
+  --rl-surface-glass: rgba(244, 241, 238, 0.88);
+  --rl-surface-recessed: #dfd9d3;
+  --rl-surface-hover: #d6cfc8;
+  --rl-surface-inverse: #141619;
+
+  --rl-ink: #141414;
+  --rl-ink-secondary: #484643;
+  --rl-ink-muted: #645f5a;
+  --rl-ink-inverse: #f4f1ee;
+
+  --rl-grid: rgba(20, 20, 20, 0.12);
+  --rl-grid-strong: rgba(20, 20, 20, 0.34);
+
+  --rl-accent-signal: #e87a24;
+  --rl-accent-orange: #e87a24;
+  --rl-accent-orange-ink: #c85a10;
+  --rl-accent-orange-soft: rgba(232, 122, 36, 0.12);
+  --rl-accent-teal: #1f6e66;
+  --rl-accent-teal-soft: rgba(31, 110, 102, 0.1);
+  --rl-brass: #9a723e;
+  --rl-brass-glow: #e7c69b;
+
+  --rl-signal-nominal: #1e8e5a;
+  --rl-signal-standby: #64706b;
+  --rl-signal-caution: #b8760b;
+  --rl-signal-fault: #c9362c;
+
+  --rl-scanline-opacity: 0;
+  --rl-dot-grid-color: rgba(20, 20, 20, 0.065);
+  --rl-curve-stroke: #ffffff;
+  --rl-curve-opacity: 0.48;
+  --rl-glow-signal: none;
+
+  --rl-surface-rgb: 244, 241, 238;
+}
+
+[data-rhine-theme='corporate'][data-rhine-mode='dark'] {
+  color-scheme: dark;
+
+  --rl-font-display: 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rl-font-sans: 'MiSans', 'HarmonyOS Sans SC', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --rl-bg: #141619;
+  --rl-surface: #1d2126;
+  --rl-surface-glass: rgba(20, 22, 25, 0.88);
+  --rl-surface-recessed: #0e1013;
+  --rl-surface-hover: #262c33;
+  --rl-surface-inverse: #e6e8eb;
+
+  --rl-ink: #e6e8eb;
+  --rl-ink-secondary: #a6b0ba;
+  --rl-ink-muted: #7f8b96;
+  --rl-ink-inverse: #141619;
+
+  --rl-grid: rgba(34, 184, 207, 0.14);
+  --rl-grid-strong: rgba(230, 232, 235, 0.3);
+
+  --rl-accent-signal: #22b8cf;
+  --rl-accent-orange: #e87a24;
+  --rl-accent-orange-ink: #f29345;
+  --rl-accent-orange-soft: rgba(232, 122, 36, 0.16);
+  --rl-accent-teal: #22b8cf;
+  --rl-accent-teal-soft: rgba(34, 184, 207, 0.14);
+  --rl-brass: #c59f67;
+  --rl-brass-glow: #e7c69b;
+
+  --rl-signal-nominal: #22b8cf;
+  --rl-signal-standby: #7f8b96;
+  --rl-signal-caution: #e87a24;
+  --rl-signal-fault: #f25c54;
+
+  --rl-scanline-opacity: 0.032;
+  --rl-dot-grid-color: rgba(34, 184, 207, 0.065);
+  --rl-curve-stroke: #22b8cf;
+  --rl-curve-opacity: 0.12;
+  --rl-glow-signal: 0 0 8px rgba(34, 184, 207, 0.35);
+
+  --rl-surface-rgb: 29, 33, 38;
+}
+
+/* ==========================================================================
+   VARIANT B: LONE TRAIL (《孤星》复古宇航 · NASA Core × 瑞士国际风格)
+   ========================================================================== */
+[data-rhine-theme='lone-trail'],
+[data-rhine-theme='lone-trail'][data-rhine-mode='light'] {
+  color-scheme: light;
+
+  --rl-font-display: 'Futura', 'Century Gothic', 'Helvetica Neue', 'IBM Plex Sans', 'Noto Sans SC', 'PingFang SC', sans-serif;
+  --rl-font-sans: 'Helvetica Neue', 'IBM Plex Sans', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --rl-bg: #f2ece1;
+  --rl-surface: #faf6ee;
+  --rl-surface-glass: rgba(242, 236, 225, 0.9);
+  --rl-surface-recessed: #e6dec8;
+  --rl-surface-hover: #ddd3ba;
+  --rl-surface-inverse: #1c1b19;
+
+  --rl-ink: #1c1b19;
+  --rl-ink-secondary: #4b463f;
+  --rl-ink-muted: #666056;
+  --rl-ink-inverse: #f2ece1;
+
+  --rl-grid: rgba(28, 27, 25, 0.14);
+  --rl-grid-strong: rgba(28, 27, 25, 0.36);
+
+  --rl-accent-signal: #d9531e;
+  --rl-accent-orange: #d9531e;
+  --rl-accent-orange-ink: #bc4112;
+  --rl-accent-orange-soft: rgba(217, 83, 30, 0.12);
+  --rl-accent-teal: #1d6f72;
+  --rl-accent-teal-soft: rgba(29, 111, 114, 0.12);
+  --rl-brass: #9e773b;
+  --rl-brass-glow: #e9ca92;
+
+  --rl-signal-nominal: #1d6f72;
+  --rl-signal-standby: #666056;
+  --rl-signal-caution: #c46f10;
+  --rl-signal-fault: #b82e24;
+
+  --rl-scanline-opacity: 0;
+  --rl-dot-grid-color: rgba(28, 27, 25, 0.06);
+  --rl-curve-stroke: #d9531e;
+  --rl-curve-opacity: 0.14;
+  --rl-glow-signal: none;
+
+  --rl-surface-rgb: 250, 246, 238;
+}
+
+[data-rhine-theme='lone-trail'][data-rhine-mode='dark'] {
+  color-scheme: dark;
+
+  --rl-font-display: 'Futura', 'Century Gothic', 'Helvetica Neue', 'IBM Plex Sans', 'Noto Sans SC', 'PingFang SC', sans-serif;
+  --rl-font-sans: 'Helvetica Neue', 'IBM Plex Sans', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --rl-bg: #111518;
+  --rl-surface: #181e22;
+  --rl-surface-glass: rgba(17, 21, 24, 0.9);
+  --rl-surface-recessed: #0b0e10;
+  --rl-surface-hover: #212a30;
+  --rl-surface-inverse: #ece6da;
+
+  --rl-ink: #ece6da;
+  --rl-ink-secondary: #b2ada2;
+  --rl-ink-muted: #84837c;
+  --rl-ink-inverse: #111518;
+
+  --rl-grid: rgba(236, 230, 218, 0.14);
+  --rl-grid-strong: rgba(236, 230, 218, 0.34);
+
+  --rl-accent-signal: #f06a2f;
+  --rl-accent-orange: #f06a2f;
+  --rl-accent-orange-ink: #f78a57;
+  --rl-accent-orange-soft: rgba(240, 106, 47, 0.16);
+  --rl-accent-teal: #4fb6ba;
+  --rl-accent-teal-soft: rgba(79, 182, 186, 0.14);
+  --rl-brass: #cca56b;
+  --rl-brass-glow: #f0d2a2;
+
+  --rl-signal-nominal: #4fb6ba;
+  --rl-signal-standby: #84837c;
+  --rl-signal-caution: #e5a63b;
+  --rl-signal-fault: #f25c54;
+
+  --rl-scanline-opacity: 0.032;
+  --rl-dot-grid-color: rgba(236, 230, 218, 0.055);
+  --rl-curve-stroke: #cca56b;
+  --rl-curve-opacity: 0.13;
+  --rl-glow-signal: 0 0 8px rgba(79, 182, 186, 0.35);
+
+  --rl-surface-rgb: 24, 30, 34;
+}
+
+/* ==========================================================================
+   VARIANT C: DOROTHY'S VISION (《绿野幻梦》胶片梦核 · 索拉里斯 × 康定斯基)
+   ========================================================================== */
+[data-rhine-theme='dorothy'],
+[data-rhine-theme='dorothy'][data-rhine-mode='light'] {
+  color-scheme: light;
+
+  --rl-font-display: 'Futura', 'Helvetica Neue', 'MiSans', 'Noto Sans SC', 'PingFang SC', sans-serif;
+  --rl-font-sans: 'IBM Plex Sans', 'Helvetica Neue', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --rl-bg: #ece8d9;
+  --rl-surface: #f4f1e4;
+  --rl-surface-glass: rgba(236, 232, 217, 0.9);
+  --rl-surface-recessed: #e2dfce;
+  --rl-surface-hover: #d6d2bf;
+  --rl-surface-inverse: #1b2422;
+
+  --rl-ink: #1b2422;
+  --rl-ink-secondary: #43534f;
+  --rl-ink-muted: #5f706b;
+  --rl-ink-inverse: #ece8d9;
+
+  --rl-grid: rgba(47, 143, 131, 0.18);
+  --rl-grid-strong: rgba(27, 36, 34, 0.36);
+
+  --rl-accent-signal: #2f8f83;
+  --rl-accent-orange: #c96428;
+  --rl-accent-orange-ink: #ae521b;
+  --rl-accent-orange-soft: rgba(201, 100, 40, 0.13);
+  --rl-accent-teal: #3a7ca5;
+  --rl-accent-teal-soft: rgba(58, 124, 165, 0.12);
+  --rl-brass: #a6863e;
+  --rl-brass-glow: #e6d39a;
+
+  --rl-signal-nominal: #2f8f83;
+  --rl-signal-standby: #5f706b;
+  --rl-signal-caution: #b97c16;
+  --rl-signal-fault: #c44536;
+
+  --rl-scanline-opacity: 0.015;
+  --rl-dot-grid-color: rgba(47, 143, 131, 0.07);
+  --rl-curve-stroke: #3a7ca5;
+  --rl-curve-opacity: 0.16;
+  --rl-glow-signal: none;
+
+  --rl-surface-rgb: 244, 241, 228;
+}
+
+[data-rhine-theme='dorothy'][data-rhine-mode='dark'] {
+  color-scheme: dark;
+
+  --rl-font-display: 'Futura', 'Helvetica Neue', 'MiSans', 'Noto Sans SC', 'PingFang SC', sans-serif;
+  --rl-font-sans: 'IBM Plex Sans', 'Helvetica Neue', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --rl-font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --rl-bg: #121918;
+  --rl-surface: #1a2422;
+  --rl-surface-glass: rgba(18, 25, 24, 0.9);
+  --rl-surface-recessed: #0c1211;
+  --rl-surface-hover: #22302d;
+  --rl-surface-inverse: #e5e7dc;
+
+  --rl-ink: #e5e7dc;
+  --rl-ink-secondary: #a6b4ad;
+  --rl-ink-muted: #7c8d86;
+  --rl-ink-inverse: #121918;
+
+  --rl-grid: rgba(82, 181, 167, 0.16);
+  --rl-grid-strong: rgba(229, 231, 220, 0.32);
+
+  --rl-accent-signal: #52b5a7;
+  --rl-accent-orange: #df8244;
+  --rl-accent-orange-ink: #ea9b66;
+  --rl-accent-orange-soft: rgba(223, 130, 68, 0.16);
+  --rl-accent-teal: #63a8d1;
+  --rl-accent-teal-soft: rgba(99, 168, 209, 0.14);
+  --rl-brass: #cbb06a;
+  --rl-brass-glow: #efe0ae;
+
+  --rl-signal-nominal: #52b5a7;
+  --rl-signal-standby: #7c8d86;
+  --rl-signal-caution: #e0ac4f;
+  --rl-signal-fault: #ec6a5c;
+
+  --rl-scanline-opacity: 0.028;
+  --rl-dot-grid-color: rgba(82, 181, 167, 0.06);
+  --rl-curve-stroke: #52b5a7;
+  --rl-curve-opacity: 0.13;
+  --rl-glow-signal: 0 0 8px rgba(82, 181, 167, 0.32);
+
+  --rl-surface-rgb: 26, 36, 34;
+}
+
+/* ==========================================================================
+   SWISS GRID, DIEGETIC TEXTURES & MOTION PRIMITIVES
+   ========================================================================== */
+
+.rl-matrix {
+  display: grid;
+  gap: 1px;
+  background-color: var(--rl-grid);
+  border: 1px solid var(--rl-grid);
+}
+
+.rl-matrix > * {
+  background-color: var(--rl-surface);
+}
+
+.rl-dot-field {
+  background-image: radial-gradient(var(--rl-dot-grid-color) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.rl-reticle {
+  position: relative;
+}
+
+.rl-reticle::before,
+.rl-reticle::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  border-color: var(--rl-grid-strong);
+  border-style: solid;
+  z-index: 5;
+}
+
+.rl-reticle::before {
+  top: -1px;
+  left: -1px;
+  border-width: 1.5px 0 0 1.5px;
+}
+
+.rl-reticle::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 1.5px 1.5px 0;
+}
+
+.rl-curve-backdrop {
+  position: fixed;
+  inset: -12px;
+  width: calc(100% + 24px);
+  height: calc(100% + 24px);
+  pointer-events: none;
+  z-index: 0;
+  color: var(--rl-curve-stroke);
+  opacity: var(--rl-curve-opacity);
+  filter: blur(1.5px);
+  transform: translateZ(0);
+}
+
+.rl-callout-rule {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1px;
+  background-color: var(--rl-grid-strong);
+  margin: 12px 0 16px 16px;
+}
+
+.rl-callout-rule::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  width: 6px;
+  height: 6px;
+  background-color: var(--rl-ink);
+}
+
+@keyframes rl-redact-wipe {
+  0% { transform: scaleX(1); }
+  100% { transform: scaleX(0); }
+}
+
+.rl-redaction-wrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.rl-redaction-wrap.is-revealing::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: var(--rl-surface-inverse);
+  transform-origin: right center;
+  animation: rl-redact-wipe var(--rl-dur-micro-modal) var(--rl-ease-mech) forwards;
+  pointer-events: none;
+}
+
+@keyframes rl-auth-flicker {
+  0%   { opacity: 0; }
+  18%  { opacity: 0.85; }
+  28%  { opacity: 0.25; }
+  45%  { opacity: 1; }
+  62%  { opacity: 0.65; }
+  100% { opacity: 1; }
+}
+
+.rhine-auth-reveal {
+  animation: rl-auth-flicker var(--rl-dur-flicker) steps(1, end) 1 forwards;
+}
+
+@keyframes rl-datum-stroke-draw {
+  from { stroke-dashoffset: 1; }
+  to   { stroke-dashoffset: 0; }
+}
+
+.rl-datum-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: rl-datum-stroke-draw var(--rl-dur-streamline) var(--rl-ease-mech) 1 both;
+}
+
+:focus-visible {
+  outline: 2px solid var(--rl-accent-signal);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rhine-auth-reveal,
+  .rl-datum-draw,
+  .rl-redaction-wrap.is-revealing::after {
+    animation: none !important;
+    transition: opacity 150ms linear !important;
+  }
+}

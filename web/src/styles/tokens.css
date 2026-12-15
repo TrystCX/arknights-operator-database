@@ -1,38 +1,83 @@
-/* 罗德岛暗黑战术终端设计令牌（Operate 模式高可读尺度重构） */
+/* 莱茵生命双维度语义映射层（亮/暗高对比校准） */
 :root {
-  --bg-canvas: #0d0f12;
-  --bg-topbar: #050607;
-  --bg-panel: #15181d;
-  --bg-elevated: #1e2229;
-  --bg-hover: #272c35;
+  --bg-canvas: var(--rl-bg);
+  --bg-topbar: var(--rl-surface-glass);
+  --bg-panel: var(--rl-surface);
+  --bg-elevated: var(--rl-surface-recessed);
+  --bg-hover: var(--rl-surface-hover);
 
-  --line: #2c313a;
-  --line-strong: #49515e;
+  --line: var(--rl-grid);
+  --line-strong: var(--rl-grid-strong);
 
-  --text-primary: #f0f2f5;
-  --text-secondary: #a4acb7;
-  --text-muted: #767f8c;
+  --text-primary: var(--rl-ink);
+  --text-secondary: var(--rl-ink-secondary);
+  --text-muted: var(--rl-ink-muted);
 
-  --accent: #18d1ff;
-  --accent-deep: #0098dc;
-  --accent-ink: #000000;
-  --warn: #f2be38;
-  --free: #34d399;
-  --danger: #e8574b;
-  --danger-bg: rgba(232, 87, 75, 0.16);
+  --accent: var(--rl-accent-signal);
+  --accent-deep: var(--rl-accent-orange-ink);
+  --accent-ink: var(--rl-ink-inverse);
+  --accent-soft: var(--rl-accent-orange-soft);
 
-  /* PRTS 官方星级色 */
+  --warn: var(--rl-signal-caution);
+  --warn-soft: rgba(184, 118, 11, 0.12);
+  --free: var(--rl-signal-nominal);
+  --free-soft: rgba(30, 142, 90, 0.11);
+  --danger: var(--rl-signal-fault);
+  --danger-bg: rgba(201, 54, 44, 0.12);
+  --danger-ink: #9e241c;
+
+  --collab-ink: #6d42b8;
+  --collab-bg: rgba(109, 66, 184, 0.1);
+  --collab-border: rgba(109, 66, 184, 0.42);
+
+  /* 亮色模式 PRTS 星级色（高对比校准） */
+  --rarity-1: #5e6268;
+  --rarity-2: #7a820f;
+  --rarity-3: #1e6fa8;
+  --rarity-4: #7848b8;
+  --rarity-5: #a87610;
+  --rarity-6: #d4580a;
+
+  /* 头像深色保护层专用高亮星级色（全昼夜通用） */
+  --rarity-on-dark-1: #bababa;
+  --rarity-on-dark-2: #d3dc35;
+  --rarity-on-dark-3: #82c5f5;
+  --rarity-on-dark-4: #bf96ed;
+  --rarity-on-dark-5: #efd691;
+  --rarity-on-dark-6: #ff9433;
+
+  --font-body: var(--rl-font-sans);
+  --font-display: 'Oswald', var(--rl-font-mono);
+  --font-mono: var(--rl-font-mono);
+
+  --topbar-h: var(--rl-topbar-height);
+}
+
+[data-rhine-mode='dark'] {
+  --warn-soft: rgba(232, 122, 36, 0.16);
+  --free-soft: rgba(34, 184, 207, 0.13);
+  --danger-bg: rgba(242, 92, 84, 0.16);
+  --danger-ink: #ffaaa3;
+
+  --collab-ink: #d6b6ff;
+  --collab-bg: rgba(191, 150, 237, 0.12);
+  --collab-border: rgba(191, 150, 237, 0.55);
+
+  /* 暗色模式 PRTS 官方高亮星级色 */
   --rarity-1: #bababa;
   --rarity-2: #d3dc35;
   --rarity-3: #82c5f5;
   --rarity-4: #bf96ed;
   --rarity-5: #efd691;
   --rarity-6: #ff9433;
+}
 
-  --font-body: 'Source Han Sans SC', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  --font-display: 'Oswald', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+[data-rhine-theme='corporate'][data-rhine-mode='dark'] {
+  --accent-soft: var(--rl-accent-teal-soft);
+}
 
-  --topbar-h: 62px;
+[data-rhine-theme='dorothy'] {
+  --accent-soft: var(--rl-accent-teal-soft);
 }
 
 *,
@@ -46,10 +91,10 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background-color: var(--bg-canvas);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
-  background-size: 24px 24px;
-  color: var(--text-primary);
+  background-color: var(--rl-bg);
+  background-image: radial-gradient(var(--rl-dot-grid-color) 1px, transparent 1px);
+  background-size: 16px 16px;
+  color: var(--rl-ink);
   font-family: var(--font-body);
   font-size: 15px;
   line-height: 1.6;
@@ -57,8 +102,8 @@ body {
 }
 
 ::selection {
-  background: var(--accent);
-  color: #000000;
+  background: var(--rl-accent-signal);
+  color: var(--rl-ink-inverse);
 }
 
 a {
@@ -74,37 +119,32 @@ select {
 }
 
 input {
-  caret-color: var(--accent);
+  caret-color: var(--rl-accent-signal);
 }
 
 button {
   cursor: pointer;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.num {
+.num,
+.mono {
   font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
 
-/* 滚动条 */
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--bg-canvas);
+  background: var(--rl-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: #333944;
+  background: var(--rl-grid-strong);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4e5665;
+  background: var(--rl-ink-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

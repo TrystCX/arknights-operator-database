@@ -28,11 +28,11 @@
 ├── web/src/
 │   ├── App.tsx                    # 路由：/、/operator/:charId（支持弹窗态）、/voices、/stories、/story/*
 │   ├── api/{client.ts,cache.ts,types.ts} # API 封装、IndexedDB SWR/单飞缓存与 TS 类型定义
-│   ├── hooks/                     # useDocumentTitle / useBodyScrollLock / useLongPressExclude
+│   ├── hooks/                     # useDocumentTitle / useBodyScrollLock / useLongPressExclude / useRhineTheme / useScrambleText
 │   ├── state/filters.ts           # 检索筛选状态与 URL 持久化
 │   ├── pages/                     # 路由懒加载：SearchPage(直出) / OperatorPage / VoiceSearchPage / StorySearchPage / StoryReaderPage / NotFound
-│   ├── components/                # 筛选器（职业树/获取树/体检矩阵/剧情出场/双滑块/三态芯片）、卡片/表格、时间轴弹窗
-│   └── styles/{tokens.css,layout.css}
+│   ├── components/                # 莱茵终端构件（RhineEmblem/RhineBackdrop/ThemeSwitcher）、筛选器（职业树/获取树/体检矩阵/剧情出场/双滑块/三态芯片）、卡片/表格、时间轴弹窗
+│   └── styles/{rhine-tokens.css,tokens.css,layout.css} # 莱茵双维度令牌（3变体×昼夜）与瑞士 1px 网格样式
 ├── tests/                         # test_parsers.py / test_web_queries.py / test_story_queries.py
 ├── data/                          # raw/（源数据）与 cache/illusts/（按需缓存的 AVIF 立绘）
 ├── dist/                          # 构建产物：arknights.sqlite、arknights_stories.sqlite、avatars/*.avif

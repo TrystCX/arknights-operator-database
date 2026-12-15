@@ -29,6 +29,7 @@ app.add_middleware(GZipMiddleware, minimum_size=500)
 conn = connect()
 story_conn = connect_stories()
 
+_DB_LOCK = threading.Lock()
 _DB_FINGERPRINT: str | None = None
 
 
@@ -36,14 +37,16 @@ def _get_db_etag(scope: str) -> str:
     """基于数据库元数据与文件 mtime/size 生成稳定 ETag，供只读大接口做 304 协商缓存。"""
     global _DB_FINGERPRINT
     if _DB_FINGERPRINT is None:
-        meta_info = queries.get_meta(conn)
-        stat = MAIN_DB_PATH.stat() if MAIN_DB_PATH.exists() else None
-        raw = (
-            f"{meta_info.get('total_records')}:{meta_info.get('unique_operators')}:"
-            f"{meta_info.get('latest_release')}:{meta_info.get('voice_lines')}:"
-            f"{stat.st_mtime_ns if stat else 0}:{stat.st_size if stat else 0}"
-        )
-        _DB_FINGERPRINT = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+        with _DB_LOCK:
+            if _DB_FINGERPRINT is None:
+                meta_info = queries.get_meta(conn)
+                stat = MAIN_DB_PATH.stat() if MAIN_DB_PATH.exists() else None
+                raw = (
+                    f"{meta_info.get('total_records')}:{meta_info.get('unique_operators')}:"
+                    f"{meta_info.get('latest_release')}:{meta_info.get('voice_lines')}:"
+                    f"{stat.st_mtime_ns if stat else 0}:{stat.st_size if stat else 0}"
+                )
+                _DB_FINGERPRINT = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
     return f'"{scope}-{_DB_FINGERPRINT}"'
 
 
@@ -68,7 +71,9 @@ def _etag_json_response(request: Request, scope: str, payload_fn) -> Response:
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
-    return JSONResponse(content=payload_fn(), headers=headers)
+    with _DB_LOCK:
+        data = payload_fn()
+    return JSONResponse(content=data, headers=headers)
 
 
 def _require_story_db():
@@ -79,10 +84,11 @@ def _require_story_db():
 
 @app.get("/api/meta")
 def meta() -> dict:
-    base = queries.get_meta(conn)
-    if story_conn is not None:
-        base["stories"] = story_queries.get_stories_meta(story_conn)
-    return base
+    with _DB_LOCK:
+        base = queries.get_meta(conn)
+        if story_conn is not None:
+            base["stories"] = story_queries.get_stories_meta(story_conn)
+        return base
 
 
 @app.get("/api/operators")

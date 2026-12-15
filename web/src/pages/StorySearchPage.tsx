@@ -158,7 +158,9 @@ export function StorySearchPage() {
   return (
     <div className="stories-page">
       <header className="voices-header">
+        <div className="rhine-kicker mono">SCIEN // ARCHIVAL LOGS</div>
         <h1>全剧情全文检索与阅读</h1>
+        <div className="rl-callout-rule" aria-hidden="true" />
         <p>覆盖主线、SideStory、故事集与干员密录共 2,084 场剧情（43 万+ 条对话与旁白），本体与异格角色自动归并检索。</p>
       </header>
 
@@ -216,13 +218,15 @@ export function StorySearchPage() {
               '正在全剧情库中检索…'
             ) : (
               <>
-                命中 <strong className="num" style={{ color: '#fff', fontSize: 18 }}>{total}</strong> 处剧情片段
+                命中 <strong className="num" style={{ color: 'var(--rl-ink)', fontSize: 18 }}>{total}</strong> 处剧情片段
               </>
             )}
           </div>
 
           {!loading && hits.length === 0 && (
-            <div className="empty-box">未找到包含「{query}」的剧情台词，可尝试更换关键词或放宽干员/类型限制。</div>
+            <div className="empty-box">
+              <span className="mono">[SYS_EMPTY]</span> 未找到包含「{query}」的剧情台词，可尝试更换关键词或放宽干员/类型限制。
+            </div>
           )}
 
           <div className="stack-list">
