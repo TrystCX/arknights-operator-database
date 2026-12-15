@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import threading
 import urllib.error
@@ -117,19 +118,47 @@ def search_stories(
 _PORTRAIT_ID_RE = re.compile(r"^[A-Za-z0-9_+#@.-]{3,120}$")
 _ILLUST_LOCK = threading.Lock()
 _ILLUST_UA = "ArknightsDBBuilder/1.0 (local-research; Python)"
-_SKIN_RAW_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/skin/{}.png"
-_PORTRAIT_RAW_URL = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/portrait/{}.png"
+_DEFAULT_ILLUST_BASES = (
+    "https://cdn.jsdelivr.net/gh/yuanyan3060/ArknightsGameResource@main",
+    "https://gcore.jsdelivr.net/gh/yuanyan3060/ArknightsGameResource@main",
+    "https://ghfast.top/https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main",
+    "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main",
+)
 
 
-def _fetch_bytes(url: str) -> bytes | None:
+def _get_illust_bases() -> tuple[str, ...]:
+    raw = os.environ.get("ARKNIGHTS_ILLUST_BASES", "").strip()
+    if raw:
+        bases = tuple(b.strip().rstrip("/") for b in raw.split(",") if b.strip())
+        if bases:
+            return bases
+    return _DEFAULT_ILLUST_BASES
+
+
+def _fetch_bytes(url: str, timeout: int = 12) -> bytes | None:
     req = urllib.request.Request(url, headers={"User-Agent": _ILLUST_UA})
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             return None
         raise
+
+
+def _fetch_resource(rel_path: str) -> bytes | None:
+    """按优先级依次从多个镜像站拉取立绘资源；明确 404 直接返回 None。"""
+    last_exc: Exception | None = None
+    for base in _get_illust_bases():
+        url = f"{base}/{rel_path.lstrip('/')}"
+        try:
+            return _fetch_bytes(url)
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if last_exc is not None:
+        raise last_exc
+    return None
 
 
 @app.get("/api/illust")
@@ -147,9 +176,9 @@ def operator_illust(id: str = Query(..., min_length=3, max_length=120)) -> FileR
             if not cache_path.exists():
                 raw_bytes: bytes | None = None
                 try:
-                    raw_bytes = _fetch_bytes(_SKIN_RAW_URL.format(urllib.parse.quote(f"{id}b", safe="")))
+                    raw_bytes = _fetch_resource(f"skin/{urllib.parse.quote(f'{id}b', safe='')}.png")
                     if raw_bytes is None:
-                        raw_bytes = _fetch_bytes(_PORTRAIT_RAW_URL.format(urllib.parse.quote(id, safe="")))
+                        raw_bytes = _fetch_resource(f"portrait/{urllib.parse.quote(id, safe='')}.png")
                 except Exception as exc:
                     raise HTTPException(status_code=502, detail=f"拉取立绘失败: {exc}") from exc
 

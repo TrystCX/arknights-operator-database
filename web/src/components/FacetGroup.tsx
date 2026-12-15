@@ -10,6 +10,7 @@ interface Option {
 
 interface Props {
   title: string
+  hint?: string
   options: Option[]
   selected: Record<string, ChipState>
   onInclude: (value: string) => void
@@ -23,6 +24,7 @@ interface Props {
 
 export function FacetGroup({
   title,
+  hint,
   options,
   selected,
   onInclude,
@@ -43,6 +45,7 @@ export function FacetGroup({
         <button type="button" className="facet-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           <span className="facet-caret">{open ? '▾' : '▸'}</span>
           <span>{title}</span>
+          {hint && <span className="facet-hint">{hint}</span>}
           {hasSelected && <span className="facet-active-dot" aria-label="已选条件" />}
           {!open && (
             <span className="facet-summary-count num">

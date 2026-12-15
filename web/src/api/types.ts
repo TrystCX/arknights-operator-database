@@ -31,7 +31,13 @@ export interface OperatorLite {
   alter_base_char_id: string | null
   is_collab: boolean
   is_limited: boolean
+  is_limited_companion: boolean
+  limited_series: string | null
+  release_activity_type: string
+  release_activity_name: string
   main_story_appeared: boolean
+  story_types: string[]
+  story_groups: string[]
   max_pot_dp_cost: number
   max_pot_block: number
   max_hp: number
@@ -45,6 +51,9 @@ export interface OperatorLite {
   skin_brands: string[]
   garrison_appeared: boolean
   garrison_phases: string[]
+  damage_types: string[]
+  anti_air_type: string
+  acq_categories: string[]
 }
 
 export interface FacetValue {

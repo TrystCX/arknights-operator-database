@@ -40,7 +40,17 @@
     "诺威尔": "char_4173_nowell",
     "娜斯提": "char_4212_nasti",
     "明椒": "char_4071_peper",
-    "Mon3tr": "char_4179_monstr"
+    "Mon3tr": "char_4179_monstr",
+    "玛莉娅": "char_423_blemsh",
+    "索娜": "char_420_flamtl",
+    "格蕾纳蒂": "char_431_ashlok",
+    "萌萌香": "char_4202_haruka",
+    "卢西恩": "char_250_phatom",
+    "艾利奥特": "char_472_pasngr",
+    "“沙卒”": "char_472_pasngr",
+    "烛骑士": "char_4098_vvana",
+    "薇薇安": "char_4098_vvana",
+    "梅里塔": "char_4170_hdbell"
   },
   "sprite_prefix_aliases": {
     "char_002_amiya": "char_002_amiya",
@@ -49,7 +59,18 @@
     "char_1035_wisdel": "char_113_cqbw",
     "char_1019_siege2": "char_112_siege",
     "char_1502_crowns": "char_1502_crosly",
-    "npc_10002": "char_4179_monstr"
+    "npc_10002": "char_4179_monstr",
+    "avg_npc_061": "char_423_blemsh",
+    "avg_npc_122": "char_420_flamtl",
+    "avg_npc_123": "char_431_ashlok",
+    "avg_npc_1918": "char_4202_haruka",
+    "avg_npc_1828": "char_250_phatom",
+    "avg_npc_1832": "char_250_phatom",
+    "avg_npc_171": "char_472_pasngr",
+    "avg_npc_172": "char_472_pasngr",
+    "avg_npc_215": "char_4098_vvana",
+    "avg_npc_1121": "char_4098_vvana",
+    "avg_npc_2080": "char_4170_hdbell"
   },
   "blocked_speakers": [
     "Frost",

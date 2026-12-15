@@ -244,6 +244,11 @@ export function StoryReaderPage() {
             return (
               <div key={ln.line_no} id={`line-${ln.line_no}`} className={`r-line r-decision${isTarget ? ' is-target' : ''}`}>
                 <span className="r-lineno num">{ln.line_no}</span>
+                {src && (
+                  <div className="r-avatar">
+                    <img src={src} alt="博士" width={42} height={42} loading="lazy" />
+                  </div>
+                )}
                 <div className="r-decision-box">
                   <span className="r-decision-tag">博士选项</span>
                   <p className="r-text">{ln.text}</p>
@@ -282,6 +287,15 @@ export function StoryReaderPage() {
                   >
                     <img src={src} alt={ln.speaker ?? ''} width={42} height={42} loading="lazy" />
                   </Link>
+                ) : src ? (
+                  <img
+                    src={src}
+                    alt={ln.speaker ?? ''}
+                    title={ln.speaker ?? undefined}
+                    width={42}
+                    height={42}
+                    loading="lazy"
+                  />
                 ) : (
                   <div className="r-npc-badge">{(ln.speaker || '？').slice(0, 1)}</div>
                 )}

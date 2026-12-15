@@ -544,7 +544,7 @@ def resolve_story_identities(
             spk_pids = sprite_known_speaker_pids.get(spb)
             if spk_pids:
                 top_sp_pid, top_sp_cnt = spk_pids.most_common(1)[0]
-                tot_sp = sum(spk_pids.values())
+                tot_sp = sprite_total_counts.get(spb, 0) or sum(spk_pids.values())
                 if top_sp_pid != num_pid and top_sp_cnt >= 3 and (top_sp_cnt / tot_sp) > 0.3:
                     continue
             sprite_to_person[spb] = num_pid

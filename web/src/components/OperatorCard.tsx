@@ -27,7 +27,7 @@ export function OperatorCard({ op }: { op: OperatorLite }) {
           <div className="op-avatar-fallback">{op.code_name.slice(0, 2)}</div>
         )}
         <span className="op-class-badge" title={`${op.profession} / ${op.sub_profession}`}>
-          <ClassIcon profession={op.profession} size={15} />
+          <ClassIcon profession={op.profession} size={17} />
           <span>{op.profession}</span>
         </span>
         <span className="op-rarity-tag" style={{ color: rarityColor }}>
@@ -44,8 +44,10 @@ export function OperatorCard({ op }: { op: OperatorLite }) {
         </div>
         <span className="op-sub">{op.sub_profession}</span>
         <div className="op-badges">
+          {op.is_limited && <span className="mini-badge limited">限定</span>}
+          {op.is_limited_companion && <span className="mini-badge companion">限定陪跑</span>}
+          {op.is_collab && <span className="mini-badge collab">联动</span>}
           {op.main_story_appeared && <span className="mini-badge main-story">主线</span>}
-          {op.is_limited && <span className="mini-badge limited">{op.is_collab ? '联动' : '限定'}</span>}
           {isFreeOnly && <span className="mini-badge free">赠送/商店</span>}
           {op.is_alter && <span className="mini-badge">异格</span>}
         </div>
@@ -73,7 +75,7 @@ export function CompactOperatorCard({ op }: { op: OperatorLite }) {
         <div className="op-avatar-fallback">{op.code_name.slice(0, 2)}</div>
       )}
       <span className="op-compact-class">
-        <ClassIcon profession={op.profession} size={13} />
+        <ClassIcon profession={op.profession} size={15} />
       </span>
       <div className="op-compact-foot">
         <span className="op-compact-name">{op.code_name}</span>

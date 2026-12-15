@@ -86,6 +86,30 @@ class TestWebQueries(unittest.TestCase):
         facets = queries.get_facets(self.conn)
         self.assertEqual(len(facets["garrison_phases"]), 5)
         self.assertEqual(sum(x["count"] for x in facets["skin_count"]), len(lite_by_id))
+        self.assertEqual(sum(x["count"] for x in facets["anti_air_type"]), len(lite_by_id))
+        self.assertIn("物理伤害", {x["value"] for x in facets["damage_types"]})
+        self.assertEqual(lite_by_id["char_010_chen"]["anti_air_type"], "条件对空索敌")
+        self.assertEqual(lite_by_id["char_010_chen"]["damage_types"], ["物理伤害", "法术伤害"])
+        self.assertEqual(lite_by_id["char_4064_mlynar"]["damage_types"], ["物理伤害", "真实伤害"])
+        self.assertEqual(lite_by_id["char_1012_skadi2"]["anti_air_type"], "仅对空造成伤害（非直接索敌）")
+
+        # 精确拆分：真限定(27)、限定陪跑(55)、联动(29)、四大限定系列、统一活动赠送与剧情登场
+        true_limited = [op for op in lite_by_id.values() if op["is_limited"]]
+        companions = [op for op in lite_by_id.values() if op["is_limited_companion"]]
+        collabs = [op for op in lite_by_id.values() if op["is_collab"]]
+        self.assertEqual(len(true_limited), 27)
+        self.assertEqual(len(companions), 55)
+        self.assertEqual(len(collabs), 29)
+        self.assertTrue(lite_by_id["char_003_kalts"]["is_limited_companion"])
+        self.assertFalse(lite_by_id["char_003_kalts"]["is_limited"])
+        self.assertEqual(lite_by_id["char_003_kalts"]["limited_series"], "周年限定")
+        self.assertFalse(lite_by_id["char_4019_ncdeer"]["is_limited"])
+        self.assertTrue(lite_by_id["char_4019_ncdeer"]["is_collab"])
+        for op in lite_by_id.values():
+            self.assertNotIn("记录修复奖励", op["acq_tier2_list"])
+            self.assertTrue(op["release_activity_type"])
+        self.assertIn("主线剧情", lite_by_id["char_002_amiya"]["story_types"])
+        self.assertIn("孤星", lite_by_id["char_249_mlyss"]["story_groups"])
 
         # tags 不含空字符串
         for op in queries.list_operators_lite(self.conn):

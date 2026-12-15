@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, type Location } from 'react-router-dom'
 import { api, avatarUrl, illustUrl } from '../api/client'
 import type { OperatorDetail, OperatorStoryGroup, SkinItem, VoiceLine } from '../api/types'
+import { ClassIcon } from '../components/ClassIcon'
 import { ExamBars } from '../components/ExamBars'
 import { loadLastSearch } from '../state/filters'
 
@@ -317,8 +318,14 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
             </div>
 
             <div className="hero-meta-grid">
-              <span>
-                职业<strong>{op.profession} / {op.sub_profession}</strong>
+              <span className="hero-meta-prof">
+                职业
+                <strong className="hero-prof-val">
+                  <ClassIcon profession={op.profession} size={16} />
+                  <span>
+                    {op.profession} / {op.sub_profession}
+                  </span>
+                </strong>
               </span>
               <span>
                 部署位<strong>{op.position}</strong>
@@ -343,7 +350,15 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
             ))}
             {op.main_story_appeared && <span className="mini-badge main-story">主线正式登场</span>}
             {op.garrison_appeared && <span className="mini-badge garrison">卫戍协议</span>}
-            {op.is_limited && <span className="mini-badge limited">{op.is_collab ? '联动限定' : '限定'}</span>}
+            {op.is_limited && (
+              <span className="mini-badge limited">{op.limited_series || '限定'}</span>
+            )}
+            {op.is_limited_companion && (
+              <span className="mini-badge companion">
+                {op.limited_series ? `${op.limited_series}陪跑` : '限定陪跑'}
+              </span>
+            )}
+            {op.is_collab && <span className="mini-badge collab">联动</span>}
             {op.tags.map((tag) => (
               <span className="mini-badge" key={tag}>
                 {tag}
@@ -458,6 +473,13 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
               <dd>{op.acq_tier1}</dd>
               <dt>首发途径</dt>
               <dd>{op.initial_release_source}</dd>
+              <dt>实装活动</dt>
+              <dd>
+                {op.release_activity_type}
+                {op.release_activity_name ? ` · ${op.release_activity_name}` : ''}
+              </dd>
+              <dt>剧情登场</dt>
+              <dd>{op.story_types?.length ? op.story_types.join(' / ') : '暂无记录'}</dd>
               <dt>卫戍协议</dt>
               <dd>{op.garrison_phases?.length ? op.garrison_phases.join(' / ') : '未在固定池登场'}</dd>
               <dt>拥有时装</dt>
@@ -511,6 +533,34 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
               <div className="stat-label">再部署时间</div>
               <div className="stat-value">{op.respawn_time}s</div>
             </div>
+          </div>
+
+          <div className="combat-mech-strip">
+            <div className="combat-mech-item">
+              <span className="combat-mech-label">输出伤害</span>
+              <div className="combat-mech-pills">
+                {(op.damage_types ?? []).map((d) => (
+                  <span className="mini-badge" key={d}>
+                    {d}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="combat-mech-item">
+              <span className="combat-mech-label">对空能力</span>
+              <span
+                className={`mini-badge${
+                  op.anti_air_type === '常态对空索敌'
+                    ? ' main-story'
+                    : op.anti_air_type === '条件对空索敌' || op.anti_air_type === '仅对空造成伤害（非直接索敌）'
+                      ? ' limited'
+                      : ''
+                }`}
+              >
+                {op.anti_air_type || '无法对空'}
+              </span>
+            </div>
+            <span className="combat-mech-note">规则自动提取 · 持续校对中</span>
           </div>
 
           <div className="stack-list">

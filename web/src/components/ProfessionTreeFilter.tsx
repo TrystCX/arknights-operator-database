@@ -100,7 +100,7 @@ export function ProfessionTreeFilter({ filter, onChange, subsByProf, profCounts,
                 onClick={() => handleMainLeft(prof)}
                 onContextMenu={(e) => handleMainRight(e, prof)}
               >
-                <ClassIcon profession={prof} size={16} />
+                <ClassIcon profession={prof} size={18} />
                 <span>{prof}</span>
                 {badge ? (
                   <span className="prof-partial-badge num">{badge}</span>

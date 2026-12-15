@@ -1,7 +1,7 @@
 /**
- * 筛选模型（2A 升级版）：
+ * 筛选模型（2C 细化版）：
  * - 普通维度芯片：左键包含/取消（排除态左键直接取消），右键排除/取消，两者互斥
- * - 职业与分支：二级树状联动（主职业支持 未选 / 全选 / 半选定制 / 整类禁止）
+ * - 树状二级联动（职业/分支、获取大类/获取细分）：共用同一套未选/全选/半选/整类禁止求值器
  * - 维度之间恒为 AND；“排除”始终优先剔除
  * - 完整双向同步到 URL 查询串
  */
@@ -24,6 +24,9 @@ export const DIMENSIONS: DimensionDef[] = [
   { key: 'sub', label: '分支', get: (o) => s(o.sub_profession) },
   { key: 'position', label: '位置', get: (o) => s(o.position) },
   { key: 'tag', label: '词缀', get: (o) => o.tags, multi: true },
+  { key: 'block', label: '常态阻挡', get: (o) => [String(o.max_pot_block)] },
+  { key: 'damage', label: '输出伤害', get: (o) => o.damage_types ?? [], multi: true },
+  { key: 'anti_air', label: '对空能力', get: (o) => s(o.anti_air_type) },
   { key: 'faction', label: '阵营', get: (o) => s(o.faction) },
   { key: 'race', label: '种族', get: (o) => s(o.race) },
   { key: 'birthplace', label: '出身地', get: (o) => s(o.birthplace) },
@@ -36,27 +39,43 @@ export const DIMENSIONS: DimensionDef[] = [
   { key: 'combat', label: '战斗技巧', get: (o) => s(o.exam_combat_skill) },
   { key: 'arts', label: '源石技艺适应性', get: (o) => s(o.exam_originium_arts_assimilation) },
   { key: 'year', label: '实装年份', get: (o) => s(o.cn_release_date?.slice(0, 4)) },
-  { key: 'acq', label: '获取方式', get: (o) => o.acq_tier2_list, multi: true },
+  { key: 'rel_act', label: '实装活动类型', get: (o) => s(o.release_activity_type) },
+  { key: 'acq_cat', label: '获取大类', get: (o) => o.acq_categories ?? [], multi: true },
+  { key: 'acq', label: '获取细分', get: (o) => o.acq_tier2_list ?? [], multi: true },
   { key: 'garrison', label: '卫戍协议期次', get: (o) => o.garrison_phases ?? [], multi: true },
   { key: 'skin_cnt', label: '皮肤数量', get: (o) => [`${o.skin_count ?? 0}套`] },
   { key: 'skin_brand', label: '服装制造系列', get: (o) => o.skin_brands ?? [], multi: true },
+  { key: 'lim_series', label: '限定系列', get: (o) => s(o.limited_series) },
+  { key: 'story_type', label: '剧情登场类型', get: (o) => o.story_types ?? [], multi: true },
+  { key: 'story_group', label: '具体剧情活动', get: (o) => o.story_groups ?? [], multi: true },
   {
     key: 'flag',
-    label: '标记',
+    label: '特殊标记',
     multi: true,
     get: (o) =>
       [
-        o.main_story_appeared && '主线登场',
-        o.garrison_appeared && '卫戍协议登场',
-        o.is_alter && '异格',
-        o.is_collab && '联动',
         o.is_limited && '限定',
+        o.is_limited_companion && '限定陪跑',
+        o.is_collab && '联动',
+        o.is_alter && '异格',
         o.is_class_change && '升变形态',
+        o.garrison_appeared && '卫戍协议登场',
       ].filter(Boolean) as string[],
   },
 ]
 
 export const DIM_BY_KEY = Object.fromEntries(DIMENSIONS.map((d) => [d.key, d]))
+
+export const ACQ_SUBS_BY_CAT: Record<string, string[]> = {
+  寻访抽取: ['标准寻访', '中坚寻访', '限定寻访', '联动寻访'],
+  公开招募: [],
+  商店兑换: ['红票商店(采购凭证)', '信用交易所', '危机合约/凭证商店'],
+  免费赠送: ['活动赠送(含记录修复)', '主线剧情赠送', '常驻玩法奖励(集成战略)', '纪念/预约/签到赠送'],
+}
+
+export const ACQ_SUB_TO_CAT = new Map<string, string>(
+  Object.entries(ACQ_SUBS_BY_CAT).flatMap(([cat, subs]) => subs.map((sub) => [sub, cat] as const)),
+)
 
 export interface FilterState {
   q: string
@@ -64,7 +83,6 @@ export interface FilterState {
   and: Record<string, boolean>
   costMin: string
   costMax: string
-  block: string
   dateFrom: string
   dateTo: string
   sort: SortKey
@@ -88,7 +106,6 @@ export const emptyFilter = (): FilterState => ({
   and: {},
   costMin: '',
   costMax: '',
-  block: '',
   dateFrom: '',
   dateTo: '',
   sort: 'release',
@@ -120,22 +137,29 @@ export function removeChip(state: FilterState, dim: string, value: string): Filt
   return setDimChip(state, dim, value, undefined)
 }
 
-/**
- * 职业与分支树状状态计算
- * 返回主职业展示态：'none' | 'all' | 'partial' | 'exclude'
- */
-export function getProfessionVisualState(
+export function toggleAndDim(state: FilterState, dim: string): FilterState {
+  const nextAnd: Record<string, boolean> = { ...state.and }
+  if (nextAnd[dim]) delete nextAnd[dim]
+  else nextAnd[dim] = true
+  return { ...state, and: nextAnd }
+}
+
+/* ==================== 通用二级树状联动状态管理 ==================== */
+
+export function getTreeVisualState(
   state: FilterState,
-  prof: string,
-  subsOfProf: string[],
+  parentDim: string,
+  childDim: string,
+  parentVal: string,
+  childrenOfParent: string[],
 ): { mode: 'none' | 'all' | 'partial' | 'exclude'; incSubs: number; excSubs: number } {
-  const pState = state.chips.profession?.[prof]
-  const subMap = state.chips.sub ?? {}
+  const pState = state.chips[parentDim]?.[parentVal]
+  const subMap = state.chips[childDim] ?? {}
   if (pState === 'exclude') return { mode: 'exclude', incSubs: 0, excSubs: 0 }
 
   let incSubs = 0
   let excSubs = 0
-  for (const sub of subsOfProf) {
+  for (const sub of childrenOfParent) {
     if (subMap[sub] === 'include') incSubs++
     else if (subMap[sub] === 'exclude') excSubs++
   }
@@ -145,7 +169,7 @@ export function getProfessionVisualState(
     return { mode: 'partial', incSubs, excSubs }
   }
   if (incSubs > 0 || excSubs > 0) {
-    if (subsOfProf.length > 0 && incSubs === subsOfProf.length && excSubs === 0) {
+    if (childrenOfParent.length > 0 && incSubs === childrenOfParent.length && excSubs === 0) {
       return { mode: 'all', incSubs, excSubs }
     }
     return { mode: 'partial', incSubs, excSubs }
@@ -153,121 +177,160 @@ export function getProfessionVisualState(
   return { mode: 'none', incSubs: 0, excSubs: 0 }
 }
 
-/** 左键点击大职业左半区：未选 -> 全选；已全选/半选/禁止 -> 彻底取消该职业与旗下分支 */
-export function leftClickProfession(state: FilterState, prof: string, subsOfProf: string[]): FilterState {
-  const vis = getProfessionVisualState(state, prof, subsOfProf)
-  const profMap = { ...(state.chips.profession ?? {}) }
-  const subMap = { ...(state.chips.sub ?? {}) }
-  for (const sub of subsOfProf) delete subMap[sub]
+export function leftClickTreeParent(
+  state: FilterState,
+  parentDim: string,
+  childDim: string,
+  parentVal: string,
+  childrenOfParent: string[],
+): FilterState {
+  const vis = getTreeVisualState(state, parentDim, childDim, parentVal, childrenOfParent)
+  const parentMap = { ...(state.chips[parentDim] ?? {}) }
+  const childMap = { ...(state.chips[childDim] ?? {}) }
+  for (const sub of childrenOfParent) delete childMap[sub]
 
-  if (vis.mode === 'none') {
-    profMap[prof] = 'include'
+  if (vis.mode === 'none') parentMap[parentVal] = 'include'
+  else delete parentMap[parentVal]
+
+  const chips = { ...state.chips }
+  if (Object.keys(parentMap).length) chips[parentDim] = parentMap
+  else delete chips[parentDim]
+  if (Object.keys(childMap).length) chips[childDim] = childMap
+  else delete chips[childDim]
+  return { ...state, chips }
+}
+
+export function rightClickTreeParent(
+  state: FilterState,
+  parentDim: string,
+  childDim: string,
+  parentVal: string,
+  childrenOfParent: string[],
+): FilterState {
+  const cur = state.chips[parentDim]?.[parentVal]
+  const parentMap = { ...(state.chips[parentDim] ?? {}) }
+  const childMap = { ...(state.chips[childDim] ?? {}) }
+  for (const sub of childrenOfParent) delete childMap[sub]
+
+  if (cur === 'exclude') delete parentMap[parentVal]
+  else parentMap[parentVal] = 'exclude'
+
+  const chips = { ...state.chips }
+  if (Object.keys(parentMap).length) chips[parentDim] = parentMap
+  else delete chips[parentDim]
+  if (Object.keys(childMap).length) chips[childDim] = childMap
+  else delete chips[childDim]
+  return { ...state, chips }
+}
+
+export function leftClickTreeChild(
+  state: FilterState,
+  parentDim: string,
+  childDim: string,
+  parentVal: string,
+  childVal: string,
+  childrenOfParent: string[],
+): FilterState {
+  if (state.chips[parentDim]?.[parentVal] === 'exclude') return state
+
+  const parentMap = { ...(state.chips[parentDim] ?? {}) }
+  const childMap = { ...(state.chips[childDim] ?? {}) }
+  const cur = childMap[childVal]
+
+  if (cur === 'exclude' || cur === 'include') {
+    delete childMap[childVal]
   } else {
-    delete profMap[prof]
+    if (parentMap[parentVal] === 'include') delete parentMap[parentVal]
+    childMap[childVal] = 'include'
+  }
+
+  const incCount = childrenOfParent.filter((x) => childMap[x] === 'include').length
+  const excCount = childrenOfParent.filter((x) => childMap[x] === 'exclude').length
+  if (childrenOfParent.length > 0 && incCount === childrenOfParent.length && excCount === 0) {
+    for (const x of childrenOfParent) delete childMap[x]
+    parentMap[parentVal] = 'include'
   }
 
   const chips = { ...state.chips }
-  if (Object.keys(profMap).length) chips.profession = profMap
-  else delete chips.profession
-  if (Object.keys(subMap).length) chips.sub = subMap
-  else delete chips.sub
+  if (Object.keys(parentMap).length) chips[parentDim] = parentMap
+  else delete chips[parentDim]
+  if (Object.keys(childMap).length) chips[childDim] = childMap
+  else delete chips[childDim]
   return { ...state, chips }
 }
 
-/** 右键点击大职业左半区：整类禁止（同时清空旗下所有分支使其失效）或取消禁止 */
-export function rightClickProfession(state: FilterState, prof: string, subsOfProf: string[]): FilterState {
-  const cur = state.chips.profession?.[prof]
-  const profMap = { ...(state.chips.profession ?? {}) }
-  const subMap = { ...(state.chips.sub ?? {}) }
-  for (const sub of subsOfProf) delete subMap[sub]
-
-  if (cur === 'exclude') delete profMap[prof]
-  else profMap[prof] = 'exclude'
-
-  const chips = { ...state.chips }
-  if (Object.keys(profMap).length) chips.profession = profMap
-  else delete chips.profession
-  if (Object.keys(subMap).length) chips.sub = subMap
-  else delete chips.sub
-  return { ...state, chips }
+export function rightClickTreeChild(
+  state: FilterState,
+  parentDim: string,
+  childDim: string,
+  parentVal: string,
+  childVal: string,
+): FilterState {
+  if (state.chips[parentDim]?.[parentVal] === 'exclude') return state
+  return toggleExclude(state, childDim, childVal)
 }
 
-/** 左键点击具体分支：若父职业被禁止则无视；否则切换包含/取消（若全选满则归并回父职业全选） */
-export function leftClickSub(state: FilterState, prof: string, sub: string, subsOfProf: string[]): FilterState {
-  if (state.chips.profession?.[prof] === 'exclude') return state
+function matchesTreePair(
+  opParentVals: string[],
+  opChildVals: string[],
+  state: FilterState,
+  parentDim: string,
+  childDim: string,
+  childToParent?: Map<string, string>,
+): boolean {
+  const parentMap = state.chips[parentDim] ?? {}
+  const childMap = state.chips[childDim] ?? {}
 
-  const profMap = { ...(state.chips.profession ?? {}) }
-  const subMap = { ...(state.chips.sub ?? {}) }
-  const cur = subMap[sub]
-
-  if (cur === 'exclude') {
-    delete subMap[sub]
-  } else if (cur === 'include') {
-    delete subMap[sub]
-  } else {
-    // 若父职业原本处于全选态且尚未点任何子分支，点选某分支则进入“精准选此分支”的半选态
-    if (profMap[prof] === 'include') {
-      delete profMap[prof]
-    }
-    subMap[sub] = 'include'
+  for (const pv of opParentVals) {
+    if (parentMap[pv] === 'exclude') return false
+  }
+  for (const cv of opChildVals) {
+    if (childMap[cv] === 'exclude') return false
   }
 
-  // 如果该职业下全部分支都被显式点选为 include，自动归并回父职业全选
-  const incCount = subsOfProf.filter((x) => subMap[x] === 'include').length
-  const excCount = subsOfProf.filter((x) => subMap[x] === 'exclude').length
-  if (subsOfProf.length > 0 && incCount === subsOfProf.length && excCount === 0) {
-    for (const x of subsOfProf) delete subMap[x]
-    profMap[prof] = 'include'
-  }
+  const incParents = new Set(Object.keys(parentMap).filter((k) => parentMap[k] === 'include'))
+  const incChildren = new Set(Object.keys(childMap).filter((k) => childMap[k] === 'include'))
 
-  const chips = { ...state.chips }
-  if (Object.keys(profMap).length) chips.profession = profMap
-  else delete chips.profession
-  if (Object.keys(subMap).length) chips.sub = subMap
-  else delete chips.sub
-  return { ...state, chips }
-}
+  if (incParents.size === 0 && incChildren.size === 0) return true
+  if (opChildVals.some((cv) => incChildren.has(cv))) return true
 
-/** 右键点击具体分支：若父职业被禁止则无视；否则互斥切换排除/取消 */
-export function rightClickSub(state: FilterState, prof: string, sub: string): FilterState {
-  if (state.chips.profession?.[prof] === 'exclude') return state
-  return toggleExclude(state, 'sub', sub)
-}
-
-export function activeCount(state: FilterState): number {
-  const rangeCnt = [state.costMin, state.costMax, state.block, state.dateFrom, state.dateTo].filter(Boolean).length
-  return Object.values(state.chips).reduce((n, m) => n + Object.keys(m).length, 0) + (state.q ? 1 : 0) + rangeCnt
-}
-
-/**
- * 职业与分支的联合树状求值：
- * 1) 主职业被排除 OR 具体分支被排除 -> 剔除
- * 2) 无任何主职业/分支包含 -> 放行
- * 3) 有包含时，若干员属于“已选具体分支”命中；或属于“已选主职业且该职业下未进一步限定具体分支”命中
- */
-function matchesProfessionTree(op: OperatorLite, state: FilterState, subToProf?: Map<string, string>): boolean {
-  const profMap = state.chips.profession ?? {}
-  const subMap = state.chips.sub ?? {}
-
-  if (profMap[op.profession] === 'exclude') return false
-  if (subMap[op.sub_profession] === 'exclude') return false
-
-  const incProfs = new Set(Object.keys(profMap).filter((k) => profMap[k] === 'include'))
-  const incSubs = new Set(Object.keys(subMap).filter((k) => subMap[k] === 'include'))
-
-  if (incProfs.size === 0 && incSubs.size === 0) return true
-  if (incSubs.has(op.sub_profession)) return true
-
-  if (incProfs.has(op.profession)) {
-    // 若该职业底下已勾选具体分支，则只放行那些具体分支
-    if (subToProf) {
-      for (const sName of incSubs) {
-        if (subToProf.get(sName) === op.profession) return false
+  for (const pv of opParentVals) {
+    if (!incParents.has(pv)) continue
+    if (childToParent) {
+      let hasChildSelectedUnderParent = false
+      for (const cName of incChildren) {
+        if (childToParent.get(cName) === pv) {
+          hasChildSelectedUnderParent = true
+          break
+        }
       }
+      if (!hasChildSelectedUnderParent) return true
+    } else {
+      return true
     }
-    return true
   }
   return false
+}
+
+// 兼容导出原职业函数名，供 ProfessionTreeFilter 直接使用
+export const getProfessionVisualState = (state: FilterState, prof: string, subsOfProf: string[]) =>
+  getTreeVisualState(state, 'profession', 'sub', prof, subsOfProf)
+
+export const leftClickProfession = (state: FilterState, prof: string, subsOfProf: string[]) =>
+  leftClickTreeParent(state, 'profession', 'sub', prof, subsOfProf)
+
+export const rightClickProfession = (state: FilterState, prof: string, subsOfProf: string[]) =>
+  rightClickTreeParent(state, 'profession', 'sub', prof, subsOfProf)
+
+export const leftClickSub = (state: FilterState, prof: string, sub: string, subsOfProf: string[]) =>
+  leftClickTreeChild(state, 'profession', 'sub', prof, sub, subsOfProf)
+
+export const rightClickSub = (state: FilterState, prof: string, sub: string) =>
+  rightClickTreeChild(state, 'profession', 'sub', prof, sub)
+
+export function activeCount(state: FilterState): number {
+  const rangeCnt = [state.costMin, state.costMax, state.dateFrom, state.dateTo].filter(Boolean).length
+  return Object.values(state.chips).reduce((n, m) => n + Object.keys(m).length, 0) + (state.q ? 1 : 0) + rangeCnt
 }
 
 export function matches(op: OperatorLite, state: FilterState, subToProf?: Map<string, string>): boolean {
@@ -281,14 +344,16 @@ export function matches(op: OperatorLite, state: FilterState, subToProf?: Map<st
   }
   if (state.costMin !== '' && op.max_pot_dp_cost < Number(state.costMin)) return false
   if (state.costMax !== '' && op.max_pot_dp_cost > Number(state.costMax)) return false
-  if (state.block !== '' && op.max_pot_block !== Number(state.block)) return false
   if (state.dateFrom && (!op.cn_release_date || op.cn_release_date < state.dateFrom)) return false
   if (state.dateTo && (!op.cn_release_date || op.cn_release_date > state.dateTo)) return false
 
-  if (!matchesProfessionTree(op, state, subToProf)) return false
+  if (!matchesTreePair([op.profession], [op.sub_profession], state, 'profession', 'sub', subToProf)) return false
+  if (!matchesTreePair(op.acq_categories ?? [], op.acq_tier2_list ?? [], state, 'acq_cat', 'acq', ACQ_SUB_TO_CAT)) {
+    return false
+  }
 
   for (const [dimKey, chipMap] of Object.entries(state.chips)) {
-    if (dimKey === 'profession' || dimKey === 'sub') continue
+    if (dimKey === 'profession' || dimKey === 'sub' || dimKey === 'acq_cat' || dimKey === 'acq') continue
     const dim = DIM_BY_KEY[dimKey]
     if (!dim) continue
     const values = new Set(dim.get(op))
@@ -319,7 +384,7 @@ export function sortOps(ops: OperatorLite[], key: SortKey): OperatorLite[] {
   return arr.sort(cmp[key])
 }
 
-/** 计算某个维度的动态命中数（忽略本维度自身条件；职业/分支联合计算） */
+/** 计算某个维度的动态命中数（忽略本维度自身条件；树状维度联合计算） */
 export function facetCounts(
   ops: OperatorLite[],
   state: FilterState,
@@ -331,6 +396,9 @@ export function facetCounts(
   if (dimKey === 'profession' || dimKey === 'sub') {
     delete rest.chips.profession
     delete rest.chips.sub
+  } else if (dimKey === 'acq_cat' || dimKey === 'acq') {
+    delete rest.chips.acq_cat
+    delete rest.chips.acq
   } else {
     delete rest.chips[dimKey]
   }
@@ -347,7 +415,6 @@ export function toSearchParams(state: FilterState): URLSearchParams {
   if (state.q) p.set('q', state.q)
   if (state.costMin) p.set('cmin', state.costMin)
   if (state.costMax) p.set('cmax', state.costMax)
-  if (state.block) p.set('blk', state.block)
   if (state.dateFrom) p.set('from', state.dateFrom)
   if (state.dateTo) p.set('to', state.dateTo)
   if (state.sort !== 'release') p.set('sort', state.sort)
@@ -368,7 +435,10 @@ export function fromSearchParams(p: URLSearchParams): FilterState {
   st.q = p.get('q') ?? ''
   st.costMin = p.get('cmin') ?? ''
   st.costMax = p.get('cmax') ?? ''
-  st.block = p.get('blk') ?? ''
+  const legacyBlock = p.get('blk') ?? ''
+  if (legacyBlock) {
+    st.chips.block = { [legacyBlock]: 'include' }
+  }
   st.dateFrom = p.get('from') ?? ''
   st.dateTo = p.get('to') ?? ''
   const sort = p.get('sort') as SortKey | null

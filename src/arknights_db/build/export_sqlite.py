@@ -78,7 +78,16 @@ CREATE TABLE operators (
     skin_count INTEGER NOT NULL,
     skin_brands_json TEXT,
     garrison_appeared INTEGER NOT NULL,
-    garrison_phases_json TEXT
+    garrison_phases_json TEXT,
+    damage_types_json TEXT,
+    anti_air_type TEXT,
+    is_limited_companion INTEGER NOT NULL,
+    limited_series TEXT,
+    acq_categories_json TEXT,
+    release_activity_type TEXT,
+    release_activity_name TEXT,
+    story_types_json TEXT,
+    story_groups_json TEXT
 );
 
 CREATE INDEX idx_ops_canonical ON operators(canonical_operator_id);
@@ -92,6 +101,9 @@ CREATE INDEX idx_ops_main_story ON operators(main_story_appeared);
 CREATE INDEX idx_ops_arts ON operators(exam_originium_arts_assimilation, arts_special_type);
 CREATE INDEX idx_ops_skin_count ON operators(skin_count);
 CREATE INDEX idx_ops_garrison ON operators(garrison_appeared);
+CREATE INDEX idx_ops_anti_air ON operators(anti_air_type);
+CREATE INDEX idx_ops_limited_series ON operators(limited_series);
+CREATE INDEX idx_ops_release_act_type ON operators(release_activity_type);
 
 CREATE TABLE operator_details (
     char_id TEXT PRIMARY KEY REFERENCES operators(char_id) ON DELETE CASCADE,
@@ -273,6 +285,15 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                     json.dumps(op.get("skin_brands", []), ensure_ascii=False),
                     int(bool(op.get("garrison_appeared", False))),
                     json.dumps(op.get("garrison_phases", []), ensure_ascii=False),
+                    json.dumps(op.get("damage_types", []), ensure_ascii=False),
+                    op.get("anti_air_type", "无法对空"),
+                    int(bool(op.get("is_limited_companion", False))),
+                    op.get("limited_series"),
+                    json.dumps(op.get("acq_categories", []), ensure_ascii=False),
+                    op.get("release_activity_type", "常规卡池"),
+                    op.get("release_activity_name", ""),
+                    json.dumps(op.get("story_types", []), ensure_ascii=False),
+                    json.dumps(op.get("story_groups", []), ensure_ascii=False),
                 )
             )
 
@@ -320,7 +341,7 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                 )
 
         conn.executemany(
-            f"INSERT INTO operators VALUES ({','.join(['?'] * 66)})",
+            f"INSERT INTO operators VALUES ({','.join(['?'] * 75)})",
             op_rows,
         )
         conn.executemany(

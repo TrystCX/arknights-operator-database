@@ -30,6 +30,14 @@ ENTRY_TYPE_MAP = {
     "NONE": "memory",
 }
 
+STORY_TYPE_LABEL_MAP = {
+    "main": "主线剧情",
+    "ss": "SideStory",
+    "mini": "故事集",
+    "memory": "干员密录",
+}
+STORY_TYPE_ORDER = ("主线剧情", "SideStory", "故事集", "干员密录")
+
 STORIES_SCHEMA_SQL = """
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
@@ -318,6 +326,8 @@ def build_stories_database(
         line_rows = []
         fts_rows = []
         app_rows = []
+        person_types: dict[str, set[str]] = defaultdict(set)
+        person_groups: dict[str, dict[str, tuple[int, str]]] = defaultdict(dict)
 
         for meta, _, text in stage_records:
             sid = meta["story_id"]
@@ -351,10 +361,20 @@ def build_stories_database(
                 line_rows.append((sid, ln["line_no"], ln["line_type"], ln["speaker"], ln["person_id"], ln["text"]))
                 fts_rows.append((sid, ln["line_no"], ln["speaker"] or "", ln["text"]))
 
+            et = meta["entry_type"]
+            gid = meta["group_id"]
+            gname = meta["group_name"]
+            gstart = group_meta.get(gid, {}).get("start_time", 0)
             for pid, (cnt, has_sp) in cast.items():
                 app_rows.append(
-                    (pid, sid, meta["group_id"], meta["group_name"], meta["entry_type"], cnt, int(has_sp))
+                    (pid, sid, gid, gname, et, cnt, int(has_sp))
                 )
+                if has_sp:
+                    label = STORY_TYPE_LABEL_MAP.get(et)
+                    if label:
+                        person_types[pid].add(label)
+                    if et in ("main", "ss", "mini"):
+                        person_groups[pid][gid] = (gstart, gname)
 
         conn.executemany(
             "INSERT INTO stories (story_id, group_id, group_name, entry_type, story_code, story_name, avg_tag, sort_order, line_count) "
@@ -384,6 +404,17 @@ def build_stories_database(
         target.unlink()
     tmp_path.replace(target)
 
+    appearances_by_person: dict[str, dict] = {}
+    all_pids = set(person_types.keys()) | set(person_groups.keys())
+    for pid in all_pids:
+        types = [t for t in STORY_TYPE_ORDER if t in person_types.get(pid, set())]
+        sorted_groups = sorted(person_groups.get(pid, {}).values(), key=lambda x: (x[0], x[1]))
+        group_names = list(dict.fromkeys(g[1] for g in sorted_groups))
+        appearances_by_person[pid] = {
+            "story_types": types,
+            "story_groups": group_names,
+        }
+
     print(
         f"[stories] 独立剧情库已输出: {target} "
         f"({len(seen_story_ids)} 场剧情 / {total_lines} 条剧情行 / {total_apps} 条角色登场记录)"
@@ -393,4 +424,5 @@ def build_stories_database(
         "stories": len(seen_story_ids),
         "lines": total_lines,
         "appearances": total_apps,
+        "appearances_by_person": appearances_by_person,
     }

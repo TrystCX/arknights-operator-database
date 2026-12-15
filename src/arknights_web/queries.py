@@ -8,24 +8,39 @@ from collections import Counter
 
 JSON_COLUMNS = {
     "acq_tier2_json": "acq_tier2_list",
+    "acq_categories_json": "acq_categories",
     "tags_json": "tags",
     "main_story_chapters_json": "main_story_chapters",
     "aliases_json": "aliases",
     "skin_brands_json": "skin_brands",
     "garrison_phases_json": "garrison_phases",
+    "damage_types_json": "damage_types",
+    "story_types_json": "story_types",
+    "story_groups_json": "story_groups",
 }
-BOOL_COLUMNS = ("is_class_change", "is_alter", "is_collab", "is_limited", "main_story_appeared", "garrison_appeared")
+BOOL_COLUMNS = (
+    "is_class_change",
+    "is_alter",
+    "is_collab",
+    "is_limited",
+    "is_limited_companion",
+    "main_story_appeared",
+    "garrison_appeared",
+)
 
 LITE_COLUMNS = [
     "char_id", "canonical_operator_id", "code_name", "appellation", "rarity_num",
     "profession", "sub_profession", "position", "faction", "race", "birthplace", "gender",
     "is_infected", "exam_physical_strength", "exam_mobility", "exam_physical_resilience",
     "exam_tactical_acumen", "exam_combat_skill", "exam_originium_arts_assimilation",
-    "arts_special_type", "cn_release_date", "acq_tier1", "acq_tier2_json", "tags_json",
+    "arts_special_type", "cn_release_date", "acq_tier1", "acq_categories_json", "acq_tier2_json", "tags_json",
     "is_class_change", "class_change_label", "is_alter", "alter_base_char_id", "is_collab",
-    "is_limited", "main_story_appeared", "max_pot_dp_cost", "max_pot_block", "max_hp",
+    "is_limited", "is_limited_companion", "limited_series", "release_activity_type", "release_activity_name",
+    "main_story_appeared", "story_types_json", "story_groups_json",
+    "max_pot_dp_cost", "max_pot_block", "max_hp",
     "max_atk", "max_def", "max_res", "illustrator", "avatar_path", "aliases_json",
     "skin_count", "skin_brands_json", "garrison_appeared", "garrison_phases_json",
+    "damage_types_json", "anti_air_type",
 ]
 
 EXAM_FIELDS = [
@@ -81,12 +96,13 @@ def get_facets(conn: sqlite3.Connection) -> dict:
     """各维度取值与计数；多值字段（标签、获取方式）逐值计数。"""
     ops = list_operators_lite(conn)
     single = ["rarity_num", "profession", "position", "faction", "race", "birthplace",
-              "gender", "is_infected", "arts_special_type", "acq_tier1", "skin_count", *EXAM_FIELDS]
+              "gender", "is_infected", "arts_special_type", "acq_tier1", "skin_count",
+              "anti_air_type", "limited_series", "release_activity_type", *EXAM_FIELDS]
     facets: dict[str, list[dict]] = {}
     for field in single:
         cnt = Counter(op[field] for op in ops if op[field] not in (None, ""))
         facets[field] = [{"value": v, "count": c} for v, c in cnt.most_common()]
-    for field in ("tags", "acq_tier2_list", "skin_brands", "garrison_phases"):
+    for field in ("tags", "acq_categories", "acq_tier2_list", "skin_brands", "garrison_phases", "damage_types", "story_types"):
         cnt = Counter(v for op in ops for v in op[field])
         facets[field] = [{"value": v, "count": c} for v, c in cnt.most_common()]
     years = Counter((op["cn_release_date"] or "")[:4] for op in ops if op["cn_release_date"])

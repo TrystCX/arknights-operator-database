@@ -51,11 +51,24 @@ def cmd_build() -> dict:
         dataset.get("story_review_table", {}),
     )
     print(f"[build] AVIF 头像: {len(avatars)}/{len(dataset['operators'])}, 编年史节点: {len(dataset['timeline_events'])}")
+    story_stats = build_stories_database(resolution=dataset.get("story_resolution"))
+    app_by_person = story_stats.get("appearances_by_person", {})
+    for op in dataset["operators"]:
+        person_id = op.get("alter_base_char_id") or op["canonical_operator_id"]
+        app_info = app_by_person.get(person_id, {})
+        st_types = list(app_info.get("story_types") or [])
+        if op.get("main_story_appeared") and "主线剧情" not in st_types:
+            st_types.insert(0, "主线剧情")
+        st_groups = list(app_info.get("story_groups") or [])
+        for chap in op.get("main_story_chapters") or []:
+            if chap not in st_groups:
+                st_groups.append(chap)
+        op["story_types"] = st_types
+        op["story_groups"] = st_groups
     sqlite_path = export_sqlite(dataset)
     core_path, voices_dir = export_json_bundle(dataset)
     print(f"[build] SQLite 已输出: {sqlite_path}")
     print(f"[build] JSON 已输出: {core_path} & {voices_dir}")
-    build_stories_database(resolution=dataset.get("story_resolution"))
     audit_path = generate_alias_audit_report(dataset)
     if audit_path:
         print(f"[build] 别称与立绘审计报告已输出: {audit_path}")

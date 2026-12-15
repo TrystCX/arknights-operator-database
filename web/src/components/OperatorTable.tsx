@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import { avatarUrl } from '../api/client'
 import type { OperatorLite } from '../api/types'
+import { ClassIcon } from './ClassIcon'
 
 export function OperatorTable({ ops }: { ops: OperatorLite[] }) {
   const location = useLocation()
@@ -57,7 +58,12 @@ export function OperatorTable({ ops }: { ops: OperatorLite[] }) {
                   ★{op.rarity_num}
                 </td>
                 <td>
-                  {op.profession} / {op.sub_profession}
+                  <span className="table-prof-cell">
+                    <ClassIcon profession={op.profession} size={16} />
+                    <span>
+                      {op.profession} / {op.sub_profession}
+                    </span>
+                  </span>
                 </td>
                 <td>{op.faction}</td>
                 <td>{op.race}</td>

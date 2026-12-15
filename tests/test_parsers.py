@@ -6,6 +6,7 @@ import json
 import sqlite3
 import unittest
 
+from arknights_db.parse.combat_mechanics import infer_combat_mechanics, load_combat_overrides
 from arknights_db.parse.core import compute_max_stats, parse_rarity_num
 from arknights_db.parse.profile import (
     classify_arts_special_type,
@@ -118,6 +119,69 @@ class TestUnitParsers(unittest.TestCase):
         self.assertTrue(is_generic_speaker("父亲"))
         self.assertFalse(is_generic_speaker("恩希欧迪斯"))
         self.assertFalse(is_generic_speaker("拉维妮娅"))
+
+    def test_combat_mechanics_inference_and_overrides(self) -> None:
+        overrides = load_combat_overrides()
+        # 1) 行医说“回复元素损伤”绝不能误判成输出元素损伤
+        berry_core = {
+            "char_id": "char_449_mulberry",
+            "code_name": "桑葚",
+            "profession": "医疗",
+            "sub_profession": "行医",
+            "position": "远程位",
+            "trait_text": "恢复友方单位生命，并回复相当于攻击力50%的元素损伤",
+            "talents": [],
+            "skills": [{"description": "攻击范围内所有友方单位受到的元素损伤降低35%"}],
+            "modules": [],
+        }
+        r1 = infer_combat_mechanics(berry_core, overrides)
+        self.assertEqual(r1["damage_types"], ["无直接伤害(纯治疗/辅助)"])
+        self.assertEqual(r1["anti_air_type"], "无法对空")
+
+        # 2) 守望者说“飞行的友方单位”与执旗手“对空庇护”绝不能误判成对空
+        flag_core = {
+            "char_id": "char_flag_test",
+            "code_name": "测试执旗手",
+            "profession": "先锋",
+            "sub_profession": "执旗手",
+            "position": "近战位",
+            "trait_text": "技能发动期间阻挡数变为0",
+            "talents": [{"description": "周围八格的友方单位获得15%的对空庇护"}],
+            "skills": [],
+            "modules": [],
+        }
+        self.assertEqual(infer_combat_mechanics(flag_core, overrides)["anti_air_type"], "无法对空")
+
+        # 3) 人工覆写生效（浊心斯卡蒂 / 陈）
+        skalter_core = {
+            "char_id": "char_1012_skadi2",
+            "code_name": "浊心斯卡蒂",
+            "profession": "辅助",
+            "sub_profession": "吟游者",
+            "position": "远程位",
+            "trait_text": "不攻击，持续恢复范围内所有友军生命",
+            "talents": [],
+            "skills": [],
+            "modules": [],
+        }
+        r2 = infer_combat_mechanics(skalter_core, overrides)
+        self.assertEqual(r2["damage_types"], ["真实伤害"])
+        self.assertEqual(r2["anti_air_type"], "仅对空造成伤害（非直接索敌）")
+
+        chen_core = {
+            "char_id": "char_010_chen",
+            "code_name": "陈",
+            "profession": "近卫",
+            "sub_profession": "剑豪",
+            "position": "近战位",
+            "trait_text": "普通攻击连续造成两次伤害",
+            "talents": [],
+            "skills": [{"description": "对前方敌人造成物理伤害和法术伤害"}],
+            "modules": [],
+        }
+        r3 = infer_combat_mechanics(chen_core, overrides)
+        self.assertEqual(r3["damage_types"], ["物理伤害", "法术伤害"])
+        self.assertEqual(r3["anti_air_type"], "条件对空索敌")
 
 
 class TestBuiltArtifacts(unittest.TestCase):

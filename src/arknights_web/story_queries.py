@@ -5,6 +5,17 @@ from __future__ import annotations
 import sqlite3
 from collections import defaultdict
 
+DOCTOR_AVATAR_PATH = "avatars/doctor.avif"
+
+
+def _resolve_avatar_path(line_type: str, speaker: str | None, pinfo: dict | None) -> str | None:
+    """解析单行剧情发言头像：优先干员头像，其次为博士对话与博士选项配固定兜帽头像。"""
+    if pinfo:
+        return pinfo["avatar_path"]
+    if line_type == "decision" or (speaker or "").strip() == "博士":
+        return DOCTOR_AVATAR_PATH
+    return None
+
 
 def _load_person_lookup(op_conn: sqlite3.Connection) -> dict[str, dict]:
     """构建 person_id -> {char_id, code_name, avatar_path, rarity_num} 映射，优先本体记录。"""
@@ -182,7 +193,7 @@ def search_stories(
                     "person_id": c["person_id"],
                     "char_id": pinfo["char_id"] if pinfo else None,
                     "code_name": pinfo["code_name"] if pinfo else None,
-                    "avatar_path": pinfo["avatar_path"] if pinfo else None,
+                    "avatar_path": _resolve_avatar_path(c["line_type"], c["speaker"], pinfo),
                     "text": _mark_keyword(c["text"], q) if is_hit else c["text"],
                     "is_hit": is_hit,
                 }
@@ -250,7 +261,7 @@ def get_story_reader(
                 "person_id": r["person_id"],
                 "char_id": pinfo["char_id"] if pinfo else None,
                 "code_name": pinfo["code_name"] if pinfo else None,
-                "avatar_path": pinfo["avatar_path"] if pinfo else None,
+                "avatar_path": _resolve_avatar_path(r["line_type"], r["speaker"], pinfo),
                 "text": r["text"],
             }
         )
