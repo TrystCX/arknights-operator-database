@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { api } from '../api/client'
-import type { OperatorLite, TimelineEvent } from '../api/types'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { getMetaCached, loadFacetsSWR, loadOperatorsSWR, loadTimelineLazy } from '../api/cache'
+import type { Facets, FacetValue, Meta, OperatorLite, TimelineEvent } from '../api/types'
 import { AcquisitionTreeFilter } from '../components/AcquisitionTreeFilter'
 import { DualRangeSlider } from '../components/DualRangeSlider'
 import { ExamMatrixFilter } from '../components/ExamMatrixFilter'
@@ -10,8 +10,9 @@ import { CompactOperatorCard, OperatorCard } from '../components/OperatorCard'
 import { OperatorTable } from '../components/OperatorTable'
 import { ProfessionTreeFilter } from '../components/ProfessionTreeFilter'
 import { StoryAppearanceFilter } from '../components/StoryAppearanceFilter'
-import { TimelineModal } from '../components/TimelineModal'
 import { TriStateChip } from '../components/TriStateChip'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import {
   DIM_BY_KEY,
   SORTS,
@@ -31,6 +32,8 @@ import {
   type FilterState,
   type SortKey,
 } from '../state/filters'
+
+const TimelineModal = lazy(() => import('../components/TimelineModal').then((m) => ({ default: m.TimelineModal })))
 
 const RARITY_ORDER = ['6', '5', '4', '3', '2', '1']
 const BLOCK_ORDER = ['0', '1', '2', '3']
@@ -64,6 +67,7 @@ const GARRISON_ORDER = ['一期(2024初版)', '二期·上半', '二期·下半'
 
 type CategoryKey = 'combat' | 'archive' | 'collection'
 
+const COMBAT_DIMS = ['rarity', 'profession', 'sub', 'position', 'tag', 'block', 'damage', 'anti_air'] as const
 const ARCHIVE_DIMS = ['strength', 'mobility', 'resilience', 'tactics', 'combat', 'arts', 'gender', 'infected', 'faction', 'race', 'birthplace']
 const COLLECTION_DIMS = [
   'rel_act',
@@ -77,6 +81,89 @@ const COLLECTION_DIMS = [
   'skin_cnt',
   'skin_brand',
 ]
+
+const CATEGORY_META: Record<CategoryKey, { title: string; subtitle: string; dims: readonly string[] }> = {
+  combat: { title: '战斗相关', subtitle: '星级 · 职业 · 位置 · 费用 · 伤害 · 对空', dims: COMBAT_DIMS },
+  archive: { title: '档案信息', subtitle: '六维体检合并 · 性别 · 矿石病 · 阵营 · 种族', dims: ARCHIVE_DIMS },
+  collection: { title: '版本与收集', subtitle: '编年史 · 活动 · 限定系列 · 获取 · 剧情 · 时装', dims: COLLECTION_DIMS },
+}
+
+const FACET_FIELD_MAP: Record<string, string> = {
+  rarity: 'rarity_num',
+  profession: 'profession',
+  position: 'position',
+  tag: 'tags',
+  block: 'max_pot_block',
+  damage: 'damage_types',
+  anti_air: 'anti_air_type',
+  strength: 'exam_physical_strength',
+  mobility: 'exam_mobility',
+  resilience: 'exam_physical_resilience',
+  tactics: 'exam_tactical_acumen',
+  combat: 'exam_combat_skill',
+  arts: 'exam_originium_arts_assimilation',
+  gender: 'gender',
+  infected: 'is_infected',
+  faction: 'faction',
+  race: 'race',
+  birthplace: 'birthplace',
+  rel_act: 'release_activity_type',
+  flag: 'flag',
+  lim_series: 'limited_series',
+  acq_cat: 'acq_categories',
+  acq: 'acq_tier2_list',
+  story_type: 'story_types',
+  story_group: 'story_groups',
+  garrison: 'garrison_phases',
+  skin_cnt: 'skin_count',
+  skin_brand: 'skin_brands',
+}
+
+function facetsToDimData(facets: Facets | null) {
+  const countsMap: Record<string, Map<string, number>> = {}
+  const valuesMap: Record<string, string[]> = {}
+  const subsByProf: Record<string, string[]> = {}
+  const profCounts = new Map<string, number>()
+  const subCounts = new Map<string, number>()
+  let costBounds = { min: 0, max: 36 }
+  if (!facets) {
+    return { countsMap, valuesMap, subsByProf, profCounts, subCounts, costBounds }
+  }
+
+  for (const [dimKey, field] of Object.entries(FACET_FIELD_MAP)) {
+    const rawList = facets[field]
+    if (!Array.isArray(rawList)) continue
+    const map = new Map<string, number>()
+    const vals: string[] = []
+    for (const item of rawList as FacetValue[]) {
+      const val = dimKey === 'skin_cnt' ? `${item.value}套` : String(item.value)
+      map.set(val, Number(item.count) || 0)
+      vals.push(val)
+    }
+    countsMap[dimKey] = map
+    valuesMap[dimKey] = vals
+  }
+
+  for (const node of facets.sub_profession_tree ?? []) {
+    const subs = node.subs.map((s) => String(s.value)).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+    subsByProf[node.profession] = subs
+    let pSum = 0
+    for (const s of node.subs) {
+      const c = Number(s.count) || 0
+      subCounts.set(String(s.value), c)
+      pSum += c
+    }
+    profCounts.set(node.profession, pSum)
+  }
+  countsMap.profession = profCounts
+  countsMap.sub = subCounts
+
+  if (facets.cost_bounds && typeof facets.cost_bounds.min === 'number' && typeof facets.cost_bounds.max === 'number') {
+    costBounds = facets.cost_bounds
+  }
+
+  return { countsMap, valuesMap, subsByProf, profCounts, subCounts, costBounds }
+}
 
 function orderValues(dimKey: string, counts: Map<string, number>, allValues: string[]): string[] {
   if (dimKey === 'rarity') return RARITY_ORDER.filter((v) => allValues.includes(v))
@@ -125,16 +212,24 @@ function FilterCategory({
 }
 
 export function SearchPage() {
+  const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [ops, setOps] = useState<OperatorLite[] | null>(null)
+  const [facets, setFacets] = useState<Facets | null>(null)
+  const [meta, setMeta] = useState<Meta | null>(null)
   const [timeline, setTimeline] = useState<TimelineEvent[]>([])
+  const [timelineLoading, setTimelineLoading] = useState(false)
+  const [timelineLoaded, setTimelineLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [mobileActiveCat, setMobileActiveCat] = useState<CategoryKey | null>(null)
+  const [activeBarExpanded, setActiveBarExpanded] = useState(false)
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [limSeriesManualOpen, setLimSeriesManualOpen] = useState(false)
 
   const filter = useMemo(() => fromSearchParams(searchParams), [searchParams])
+  useDocumentTitle(filter.q ? `搜索「${filter.q}」· 干员检索台` : '干员检索台')
+  useBodyScrollLock(mobileActiveCat !== null)
 
   const [catOpen, setCatOpen] = useState<Record<CategoryKey, boolean>>({
     combat: true,
@@ -181,45 +276,89 @@ export function SearchPage() {
 
   useEffect(() => {
     let alive = true
-    Promise.all([api.operators(), api.timeline().catch(() => [] as TimelineEvent[])])
-      .then(([opData, tlData]) => {
-        if (alive) {
-          setOps(opData)
-          setTimeline(tlData)
-        }
+    getMetaCached()
+      .then((m) => {
+        if (alive) setMeta(m)
       })
-      .catch((err: unknown) => {
-        if (alive) setError(err instanceof Error ? err.message : '加载干员数据失败')
-      })
+      .catch(() => {})
+    loadFacetsSWR((f) => {
+      if (alive) setFacets(f)
+    }).catch(() => {})
+    loadOperatorsSWR((opData) => {
+      if (alive) setOps(opData)
+    }).catch((err: unknown) => {
+      if (alive) setError(err instanceof Error ? err.message : '加载干员数据失败')
+    })
     return () => {
       alive = false
     }
   }, [])
 
-  // 构建 职业 -> 分支清单 与 分支 -> 职业 映射
+  // 按需懒加载编年史节点（仅打开弹窗或需要显示节点标题时触发）
+  const needTimeline =
+    timelineOpen ||
+    (Boolean(filter.dateFrom || filter.dateTo) && (catOpen.collection || mobileActiveCat === 'collection'))
+  useEffect(() => {
+    if (!needTimeline || timelineLoaded) return
+    let alive = true
+    setTimelineLoading(true)
+    loadTimelineLazy()
+      .then((tlData) => {
+        if (alive) {
+          setTimeline(tlData)
+          setTimelineLoaded(true)
+        }
+      })
+      .catch(() => {
+        if (alive) setTimelineLoaded(true)
+      })
+      .finally(() => {
+        if (alive) setTimelineLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [needTimeline, timelineLoaded])
+
+  // Escape 关闭移动端专项筛选界面
+  useEffect(() => {
+    if (!mobileActiveCat) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileActiveCat(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mobileActiveCat])
+
+  const coldFacetsData = useMemo(() => facetsToDimData(facets), [facets])
+
+  // 构建 职业 -> 分支清单 与 分支 -> 职业 映射（优先 ops，冷启动回退 facets）
   const { subsByProf, subToProf, costBounds } = useMemo(() => {
+    if (!ops || ops.length === 0) {
+      const s2p = new Map<string, string>()
+      for (const [p, subs] of Object.entries(coldFacetsData.subsByProf)) {
+        for (const sub of subs) s2p.set(sub, p)
+      }
+      return { subsByProf: coldFacetsData.subsByProf, subToProf: s2p, costBounds: coldFacetsData.costBounds }
+    }
     const byProf: Record<string, Set<string>> = {}
     const s2p = new Map<string, string>()
-    let minC = 0
-    let maxC = 36
-    if (ops && ops.length > 0) {
-      minC = Math.min(...ops.map((o) => o.max_pot_dp_cost))
-      maxC = Math.max(...ops.map((o) => o.max_pot_dp_cost))
-      for (const op of ops) {
-        byProf[op.profession] ??= new Set()
-        byProf[op.profession].add(op.sub_profession)
-        s2p.set(op.sub_profession, op.profession)
-      }
+    const minC = Math.min(...ops.map((o) => o.max_pot_dp_cost))
+    const maxC = Math.max(...ops.map((o) => o.max_pot_dp_cost))
+    for (const op of ops) {
+      byProf[op.profession] ??= new Set()
+      byProf[op.profession].add(op.sub_profession)
+      s2p.set(op.sub_profession, op.profession)
     }
     const sortedByProf: Record<string, string[]> = {}
     for (const [p, set] of Object.entries(byProf)) {
       sortedByProf[p] = [...set].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
     }
     return { subsByProf: sortedByProf, subToProf: s2p, costBounds: { min: minC, max: maxC } }
-  }, [ops])
+  }, [ops, coldFacetsData])
 
   const allValuesByDim = useMemo(() => {
-    if (!ops) return {} as Record<string, string[]>
+    if (!ops) return coldFacetsData.valuesMap
     const map: Record<string, Set<string>> = {}
     for (const op of ops) {
       for (const dim of Object.values(DIM_BY_KEY)) {
@@ -228,7 +367,7 @@ export function SearchPage() {
       }
     }
     return Object.fromEntries(Object.entries(map).map(([k, s]) => [k, [...s]]))
-  }, [ops])
+  }, [ops, coldFacetsData])
 
   const timelineByDate = useMemo(() => new Map(timeline.map((e) => [e.release_date, e])), [timeline])
 
@@ -240,8 +379,37 @@ export function SearchPage() {
     )
   }, [ops, filter, subToProf])
 
+  // 443 条干员分批渐进渲染（避免高频切换筛选时一次性挂载全部节点）
+  const batchSize = filter.view === 'compact' ? 72 : filter.view === 'table' ? 50 : 48
+  const [visibleCount, setVisibleCount] = useState(batchSize)
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    setVisibleCount(batchSize)
+  }, [filtered, batchSize])
+
+  useEffect(() => {
+    const el = loadMoreRef.current
+    if (!el || visibleCount >= filtered.length) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((c) => Math.min(filtered.length, c + batchSize))
+        }
+      },
+      { rootMargin: '400px 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [visibleCount, filtered.length, batchSize])
+
+  const visibleOps = useMemo(() => filtered.slice(0, visibleCount), [filtered, visibleCount])
+
   const uniqueCount = useMemo(() => new Set(filtered.map((o) => o.canonical_operator_id)).size, [filtered])
   const countActive = activeCount(filter)
+  useEffect(() => {
+    if (countActive === 0) setActiveBarExpanded(false)
+  }, [countActive])
 
   const countChipsIn = (keys: readonly string[]) =>
     keys.reduce((sum, k) => sum + Object.keys(filter.chips[k] ?? {}).length, 0)
@@ -271,19 +439,67 @@ export function SearchPage() {
   const fromEvent = filter.dateFrom ? timelineByDate.get(filter.dateFrom) : undefined
   const toEvent = filter.dateTo ? timelineByDate.get(filter.dateTo) : undefined
 
-  const latestDate = timeline.length ? timeline[timeline.length - 1].release_date : ''
+  const latestDate = useMemo(() => {
+    if (ops && ops.length > 0) {
+      let maxD = ''
+      for (const o of ops) {
+        if (o.cn_release_date && o.cn_release_date > maxD) maxD = o.cn_release_date
+      }
+      if (maxD) return maxD
+    }
+    if (meta?.latest_release) return meta.latest_release
+    return timeline.length ? timeline[timeline.length - 1].release_date : ''
+  }, [ops, meta, timeline])
   const oneYearAgo = latestDate
     ? `${Number(latestDate.slice(0, 4)) - 1}${latestDate.slice(4)}`
     : ''
 
+  const combatVisible = catOpen.combat || mobileActiveCat === 'combat'
+  const archiveVisible = catOpen.archive || mobileActiveCat === 'archive'
+  const collectionVisible = catOpen.collection || mobileActiveCat === 'collection'
+
+  const combatCountsByDim = useMemo(() => {
+    const out: Record<string, Map<string, number>> = {}
+    if (!combatVisible) return out
+    if (!ops) {
+      for (const k of COMBAT_DIMS) out[k] = coldFacetsData.countsMap[k] ?? new Map()
+      return out
+    }
+    for (const k of COMBAT_DIMS) out[k] = facetCounts(ops, filter, k, subToProf)
+    return out
+  }, [combatVisible, ops, filter, subToProf, coldFacetsData])
+
+  const archiveCountsByDim = useMemo(() => {
+    const out: Record<string, Map<string, number>> = {}
+    if (!archiveVisible) return out
+    if (!ops) {
+      for (const k of ARCHIVE_DIMS) out[k] = coldFacetsData.countsMap[k] ?? new Map()
+      return out
+    }
+    for (const k of ARCHIVE_DIMS) out[k] = facetCounts(ops, filter, k, subToProf)
+    return out
+  }, [archiveVisible, ops, filter, subToProf, coldFacetsData])
+
+  const collectionCountsByDim = useMemo(() => {
+    const out: Record<string, Map<string, number>> = {}
+    if (!collectionVisible) return out
+    if (!ops) {
+      for (const k of COLLECTION_DIMS) out[k] = coldFacetsData.countsMap[k] ?? new Map()
+      return out
+    }
+    for (const k of COLLECTION_DIMS) out[k] = facetCounts(ops, filter, k, subToProf)
+    return out
+  }, [collectionVisible, ops, filter, subToProf, coldFacetsData])
+
   const renderFacet = (
     key: string,
+    countsSource: Record<string, Map<string, number>>,
     opts?: { defaultOpen?: boolean; compactFold?: boolean; hint?: string; formatLabel?: (v: string) => string },
   ) => {
-    if (!ops) return null
+    if (!ops && !facets) return null
     const dim = DIM_BY_KEY[key]
     if (!dim) return null
-    const counts = facetCounts(ops, filter, key, subToProf)
+    const counts = countsSource[key] ?? new Map<string, number>()
     const values = orderValues(key, counts, allValuesByDim[key] ?? [])
     return (
       <FacetGroup
@@ -313,266 +529,274 @@ export function SearchPage() {
 
   const examCountsByDim = useMemo(() => {
     const out: Record<string, Map<string, number>> = {}
-    if (!ops) return out
     for (const k of EXAM_DIMS) {
-      out[k] = facetCounts(ops, filter, k, subToProf)
+      out[k] = archiveCountsByDim[k] ?? new Map()
     }
     return out
-  }, [ops, filter, subToProf])
+  }, [archiveCountsByDim])
 
-  const flagCounts = useMemo(() => (ops ? facetCounts(ops, filter, 'flag', subToProf) : new Map()), [ops, filter, subToProf])
-  const limSeriesCounts = useMemo(
-    () => (ops ? facetCounts(ops, filter, 'lim_series', subToProf) : new Map()),
-    [ops, filter, subToProf],
-  )
+  const flagCounts = collectionCountsByDim.flag ?? new Map<string, number>()
+  const limSeriesCounts = collectionCountsByDim.lim_series ?? new Map<string, number>()
   const hasLimitedOrCompanionSelected =
     filter.chips.flag?.['限定'] === 'include' ||
     filter.chips.flag?.['限定陪跑'] === 'include' ||
     Object.keys(filter.chips.lim_series ?? {}).length > 0
   const showLimitedSeries = limSeriesManualOpen || hasLimitedOrCompanionSelected
 
-  return (
-    <div className={`search-workspace${sidebarCollapsed ? ' is-collapsed' : ''}`}>
-      <aside className={`filter-sidebar${drawerOpen ? ' is-open' : ''}`} aria-label="多维筛选面板">
-        <div className="sidebar-head">
-          <span className="sidebar-title">多维条件筛选</span>
-          <div style={{ display: 'flex', gap: 6 }}>
+  const resetCategory = (cat: CategoryKey) => {
+    const nextChips = { ...filter.chips }
+    const nextAnd = { ...filter.and }
+    for (const k of CATEGORY_META[cat].dims) {
+      delete nextChips[k]
+      delete nextAnd[k]
+    }
+    if (cat === 'combat') {
+      updateFilter({ ...filter, chips: nextChips, and: nextAnd, costMin: '', costMax: '' })
+    } else if (cat === 'collection') {
+      updateFilter({ ...filter, chips: nextChips, and: nextAnd, dateFrom: '', dateTo: '' })
+    } else {
+      updateFilter({ ...filter, chips: nextChips, and: nextAnd })
+    }
+  }
+
+  const renderCategoryContent = (cat: CategoryKey) => {
+    if (cat === 'combat') {
+      return (
+        <>
+          {renderFacet('rarity', combatCountsByDim, { formatLabel: (v) => `${v}星` })}
+          <ProfessionTreeFilter
+            filter={filter}
+            onChange={updateFilter}
+            subsByProf={subsByProf}
+            profCounts={combatCountsByDim.profession ?? new Map()}
+            subCounts={combatCountsByDim.sub ?? new Map()}
+          />
+          {renderFacet('position', combatCountsByDim)}
+          {renderFacet('tag', combatCountsByDim)}
+          {renderFacet('block', combatCountsByDim, { formatLabel: (v) => `阻挡 ${v}` })}
+          <div className="facet-group">
+            <DualRangeSlider
+              label="满潜部署费用"
+              min={costBounds.min}
+              max={costBounds.max}
+              valueMin={curCostMin}
+              valueMax={curCostMax}
+              onChange={(lo, hi) =>
+                updateFilter({
+                  ...filter,
+                  costMin: lo > costBounds.min ? String(lo) : '',
+                  costMax: hi < costBounds.max ? String(hi) : '',
+                })
+              }
+              onReset={() => updateFilter({ ...filter, costMin: '', costMax: '' })}
+            />
+          </div>
+          {renderFacet('damage', combatCountsByDim, { hint: '规则自动提取 · 持续校对中' })}
+          {renderFacet('anti_air', combatCountsByDim, { hint: '规则自动提取 · 持续校对中' })}
+        </>
+      )
+    }
+    if (cat === 'archive') {
+      return (
+        <>
+          <ExamMatrixFilter filter={filter} onChange={updateFilter} countsByDim={examCountsByDim} />
+          {renderFacet('gender', archiveCountsByDim)}
+          {renderFacet('infected', archiveCountsByDim)}
+          {renderFacet('faction', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+          {renderFacet('race', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+          {renderFacet('birthplace', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+        </>
+      )
+    }
+    return (
+      <>
+        <div className="facet-group">
+          <div className="facet-group-head" style={{ marginBottom: 10 }}>
+            <span style={{ fontSize: 15, fontWeight: 600 }}>国服实装编年史</span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {(filter.dateFrom || filter.dateTo) && (
+                <button
+                  type="button"
+                  className="sub-drawer-close"
+                  onClick={() => updateFilter({ ...filter, dateFrom: '', dateTo: '' })}
+                >
+                  清除
+                </button>
+              )}
+              <button type="button" className="btn-accent tl-open-btn" onClick={() => setTimelineOpen(true)}>
+                打开编年史
+              </button>
+            </div>
+          </div>
+
+          <div className="tl-slots">
+            <button type="button" className="tl-slot" onClick={() => setTimelineOpen(true)}>
+              <span className="tl-slot-label">起始节点</span>
+              <span className="tl-slot-val">
+                {filter.dateFrom
+                  ? `${filter.dateFrom}${fromEvent ? ` · ${fromEvent.title}` : ''}`
+                  : '开服起（不限）'}
+              </span>
+            </button>
+            <span className="tl-slot-sep">至</span>
+            <button type="button" className="tl-slot" onClick={() => setTimelineOpen(true)}>
+              <span className="tl-slot-label">截止节点</span>
+              <span className="tl-slot-val">
+                {filter.dateTo
+                  ? `${filter.dateTo}${toEvent ? ` · ${toEvent.title}` : ''}`
+                  : '最新期（不限）'}
+              </span>
+            </button>
+          </div>
+
+          <div className="tl-quick-row">
             <button
               type="button"
-              className="btn-ghost"
-              disabled={countActive === 0}
-              onClick={() => updateFilter(emptyFilter())}
+              className="chip"
+              onClick={() => updateFilter({ ...filter, dateFrom: '', dateTo: '' })}
             >
-              重置全部
+              开服至今
             </button>
-            {drawerOpen && (
-              <button type="button" className="btn-accent" onClick={() => setDrawerOpen(false)}>
-                完成
+            <button
+              type="button"
+              className="chip"
+              onClick={() => updateFilter({ ...filter, dateFrom: '2019-04-30', dateTo: '2022-07-31' })}
+            >
+              中坚分界前 (2022-08前)
+            </button>
+            {oneYearAgo && (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => updateFilter({ ...filter, dateFrom: oneYearAgo, dateTo: latestDate })}
+              >
+                近一年实装
               </button>
             )}
           </div>
         </div>
+
+        {renderFacet('rel_act', collectionCountsByDim, { hint: '首发上线时的版本类型' })}
+
+        <div className="facet-group">
+          <div className="facet-group-head">
+            <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+              特殊标记
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="sub-drawer-close"
+                onClick={() => setLimSeriesManualOpen((v) => !v)}
+              >
+                {showLimitedSeries ? '收起限定系列 ▴' : '限定系列 ▾'}
+              </button>
+              <button
+                type="button"
+                className={`logic-switch${filter.and.flag ? ' is-and' : ''}`}
+                title="切换标记组内为「或」还是「且」"
+                onClick={() => updateFilter(toggleAndDim(filter, 'flag'))}
+              >
+                {filter.and.flag ? '组内：且' : '组内：或'}
+              </button>
+            </div>
+          </div>
+
+          <div className="facet-chips">
+            {FLAG_ORDER.map((val) => (
+              <TriStateChip
+                key={val}
+                label={val}
+                count={flagCounts.get(val) ?? 0}
+                state={filter.chips.flag?.[val]}
+                onInclude={() => updateFilter(toggleInclude(filter, 'flag', val))}
+                onExclude={() => updateFilter(toggleExclude(filter, 'flag', val))}
+              />
+            ))}
+          </div>
+
+          {showLimitedSeries && (
+            <div className="limited-series-drawer">
+              <div className="sub-drawer-head">
+                <span className="sub-drawer-title">
+                  限定系列细分
+                  <em className="sub-all-tip"> · 同时套用于「限定」与「限定陪跑」</em>
+                </span>
+              </div>
+              <div className="facet-chips">
+                {LIMITED_SERIES_ORDER.map((ser) => (
+                  <TriStateChip
+                    key={ser}
+                    label={ser}
+                    count={limSeriesCounts.get(ser) ?? 0}
+                    state={filter.chips.lim_series?.[ser]}
+                    onInclude={() => updateFilter(toggleInclude(filter, 'lim_series', ser))}
+                    onExclude={() => updateFilter(toggleExclude(filter, 'lim_series', ser))}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <AcquisitionTreeFilter
+          filter={filter}
+          onChange={updateFilter}
+          catCounts={collectionCountsByDim.acq_cat ?? new Map()}
+          subCounts={collectionCountsByDim.acq ?? new Map()}
+        />
+
+        <StoryAppearanceFilter
+          filter={filter}
+          onChange={updateFilter}
+          typeCounts={collectionCountsByDim.story_type ?? new Map()}
+          groupCounts={collectionCountsByDim.story_group ?? new Map()}
+          allGroups={allValuesByDim.story_group ?? []}
+        />
+
+        {renderFacet('garrison', collectionCountsByDim)}
+        {renderFacet('skin_cnt', collectionCountsByDim)}
+        {renderFacet('skin_brand', collectionCountsByDim, { defaultOpen: false, compactFold: true })}
+      </>
+    )
+  }
+
+  const categoryActiveCount: Record<CategoryKey, number> = {
+    combat: combatActiveCount,
+    archive: archiveActiveCount,
+    collection: collectionActiveCount,
+  }
+
+  return (
+    <div className={`search-workspace${sidebarCollapsed ? ' is-collapsed' : ''}`}>
+      <aside className="filter-sidebar" aria-label="多维筛选面板">
+        <div className="sidebar-head">
+          <span className="sidebar-title">多维条件筛选</span>
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={countActive === 0}
+            onClick={() => updateFilter(emptyFilter())}
+          >
+            重置全部
+          </button>
+        </div>
         <p className="sidebar-hint">左键包含/取消（排除态左键直接取消），右键排除/取消；组间按「且」叠加。</p>
 
-        {ops && (
+        {(ops || facets) && (
           <div className="filter-categories">
-            {/* 一、战斗相关（默认展开） */}
-            <FilterCategory
-              title="战斗相关"
-              subtitle="星级 · 职业 · 位置 · 费用 · 伤害 · 对空"
-              activeCnt={combatActiveCount}
-              open={catOpen.combat}
-              onToggle={() => setCatOpen((c) => ({ ...c, combat: !c.combat }))}
-            >
-              {renderFacet('rarity', { formatLabel: (v) => `${v}星` })}
-
-              <ProfessionTreeFilter
-                filter={filter}
-                onChange={updateFilter}
-                subsByProf={subsByProf}
-                profCounts={facetCounts(ops, filter, 'profession', subToProf)}
-                subCounts={facetCounts(ops, filter, 'sub', subToProf)}
-              />
-
-              {renderFacet('position')}
-              {renderFacet('tag')}
-              {renderFacet('block', { formatLabel: (v) => `阻挡 ${v}` })}
-
-              <div className="facet-group">
-                <DualRangeSlider
-                  label="满潜部署费用"
-                  min={costBounds.min}
-                  max={costBounds.max}
-                  valueMin={curCostMin}
-                  valueMax={curCostMax}
-                  onChange={(lo, hi) =>
-                    updateFilter({
-                      ...filter,
-                      costMin: lo > costBounds.min ? String(lo) : '',
-                      costMax: hi < costBounds.max ? String(hi) : '',
-                    })
-                  }
-                  onReset={() => updateFilter({ ...filter, costMin: '', costMax: '' })}
-                />
-              </div>
-
-              {renderFacet('damage', { hint: '规则自动提取 · 持续校对中' })}
-              {renderFacet('anti_air', { hint: '规则自动提取 · 持续校对中' })}
-            </FilterCategory>
-
-            {/* 二、档案信息（默认折叠） */}
-            <FilterCategory
-              title="档案信息"
-              subtitle="六维体检合并 · 性别 · 矿石病 · 阵营 · 种族"
-              activeCnt={archiveActiveCount}
-              open={catOpen.archive}
-              onToggle={() => setCatOpen((c) => ({ ...c, archive: !c.archive }))}
-            >
-              <ExamMatrixFilter filter={filter} onChange={updateFilter} countsByDim={examCountsByDim} />
-              {renderFacet('gender')}
-              {renderFacet('infected')}
-              {renderFacet('faction', { defaultOpen: false, compactFold: true })}
-              {renderFacet('race', { defaultOpen: false, compactFold: true })}
-              {renderFacet('birthplace', { defaultOpen: false, compactFold: true })}
-            </FilterCategory>
-
-            {/* 三、版本与收集（默认折叠） */}
-            <FilterCategory
-              title="版本与收集"
-              subtitle="编年史 · 活动 · 限定系列 · 获取 · 剧情 · 时装"
-              activeCnt={collectionActiveCount}
-              open={catOpen.collection}
-              onToggle={() => setCatOpen((c) => ({ ...c, collection: !c.collection }))}
-            >
-              <div className="facet-group">
-                <div className="facet-group-head" style={{ marginBottom: 10 }}>
-                  <span style={{ fontSize: 15, fontWeight: 600 }}>国服实装编年史</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {(filter.dateFrom || filter.dateTo) && (
-                      <button
-                        type="button"
-                        className="sub-drawer-close"
-                        onClick={() => updateFilter({ ...filter, dateFrom: '', dateTo: '' })}
-                      >
-                        清除
-                      </button>
-                    )}
-                    <button type="button" className="btn-accent tl-open-btn" onClick={() => setTimelineOpen(true)}>
-                      打开编年史
-                    </button>
-                  </div>
-                </div>
-
-                <div className="tl-slots">
-                  <button type="button" className="tl-slot" onClick={() => setTimelineOpen(true)}>
-                    <span className="tl-slot-label">起始节点</span>
-                    <span className="tl-slot-val">
-                      {filter.dateFrom
-                        ? `${filter.dateFrom}${fromEvent ? ` · ${fromEvent.title}` : ''}`
-                        : '开服起（不限）'}
-                    </span>
-                  </button>
-                  <span className="tl-slot-sep">至</span>
-                  <button type="button" className="tl-slot" onClick={() => setTimelineOpen(true)}>
-                    <span className="tl-slot-label">截止节点</span>
-                    <span className="tl-slot-val">
-                      {filter.dateTo
-                        ? `${filter.dateTo}${toEvent ? ` · ${toEvent.title}` : ''}`
-                        : '最新期（不限）'}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="tl-quick-row">
-                  <button
-                    type="button"
-                    className="chip"
-                    onClick={() => updateFilter({ ...filter, dateFrom: '', dateTo: '' })}
-                  >
-                    开服至今
-                  </button>
-                  <button
-                    type="button"
-                    className="chip"
-                    onClick={() => updateFilter({ ...filter, dateFrom: '2019-04-30', dateTo: '2022-07-31' })}
-                  >
-                    中坚分界前 (2022-08前)
-                  </button>
-                  {oneYearAgo && (
-                    <button
-                      type="button"
-                      className="chip"
-                      onClick={() => updateFilter({ ...filter, dateFrom: oneYearAgo, dateTo: latestDate })}
-                    >
-                      近一年实装
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {renderFacet('rel_act', { hint: '首发上线时的版本类型' })}
-
-              {/* 特殊标记 + 限定/陪跑四系列二级细分 */}
-              <div className="facet-group">
-                <div className="facet-group-head">
-                  <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    特殊标记
-                  </span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="sub-drawer-close"
-                      onClick={() => setLimSeriesManualOpen((v) => !v)}
-                    >
-                      {showLimitedSeries ? '收起限定系列 ▴' : '限定系列 ▾'}
-                    </button>
-                    <button
-                      type="button"
-                      className={`logic-switch${filter.and.flag ? ' is-and' : ''}`}
-                      title="切换标记组内为「或」还是「且」"
-                      onClick={() => updateFilter(toggleAndDim(filter, 'flag'))}
-                    >
-                      {filter.and.flag ? '组内：且' : '组内：或'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="facet-chips">
-                  {FLAG_ORDER.map((val) => (
-                    <TriStateChip
-                      key={val}
-                      label={val}
-                      count={flagCounts.get(val) ?? 0}
-                      state={filter.chips.flag?.[val]}
-                      onInclude={() => updateFilter(toggleInclude(filter, 'flag', val))}
-                      onExclude={() => updateFilter(toggleExclude(filter, 'flag', val))}
-                    />
-                  ))}
-                </div>
-
-                {showLimitedSeries && (
-                  <div className="limited-series-drawer">
-                    <div className="sub-drawer-head">
-                      <span className="sub-drawer-title">
-                        限定系列细分
-                        <em className="sub-all-tip"> · 同时套用于「限定」与「限定陪跑」</em>
-                      </span>
-                    </div>
-                    <div className="facet-chips">
-                      {LIMITED_SERIES_ORDER.map((ser) => (
-                        <TriStateChip
-                          key={ser}
-                          label={ser}
-                          count={limSeriesCounts.get(ser) ?? 0}
-                          state={filter.chips.lim_series?.[ser]}
-                          onInclude={() => updateFilter(toggleInclude(filter, 'lim_series', ser))}
-                          onExclude={() => updateFilter(toggleExclude(filter, 'lim_series', ser))}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <AcquisitionTreeFilter
-                filter={filter}
-                onChange={updateFilter}
-                catCounts={facetCounts(ops, filter, 'acq_cat', subToProf)}
-                subCounts={facetCounts(ops, filter, 'acq', subToProf)}
-              />
-
-              <StoryAppearanceFilter
-                filter={filter}
-                onChange={updateFilter}
-                typeCounts={facetCounts(ops, filter, 'story_type', subToProf)}
-                groupCounts={facetCounts(ops, filter, 'story_group', subToProf)}
-                allGroups={allValuesByDim.story_group ?? []}
-              />
-
-              {renderFacet('garrison')}
-              {renderFacet('skin_cnt')}
-              {renderFacet('skin_brand', { defaultOpen: false, compactFold: true })}
-            </FilterCategory>
+            {(['combat', 'archive', 'collection'] as const).map((cat) => (
+              <FilterCategory
+                key={cat}
+                title={CATEGORY_META[cat].title}
+                subtitle={CATEGORY_META[cat].subtitle}
+                activeCnt={categoryActiveCount[cat]}
+                open={catOpen[cat]}
+                onToggle={() => setCatOpen((c) => ({ ...c, [cat]: !c[cat] }))}
+              >
+                {renderCategoryContent(cat)}
+              </FilterCategory>
+            ))}
           </div>
         )}
       </aside>
@@ -586,10 +810,6 @@ export function SearchPage() {
             title={sidebarCollapsed ? '展开左侧筛选栏' : '收起筛选栏以便全屏浏览列表或宽表格'}
           >
             {sidebarCollapsed ? '展开筛选栏' : '收起筛选栏'}
-          </button>
-
-          <button type="button" className="mobile-filter-btn" onClick={() => setDrawerOpen(true)}>
-            筛选{countActive > 0 ? ` (${countActive})` : ''}
           </button>
 
           <div className="search-box">
@@ -656,6 +876,24 @@ export function SearchPage() {
           </div>
         </div>
 
+        {/* 移动端三段式顶层：三大类筛选入口 */}
+        <div className="mobile-cat-bar" role="navigation" aria-label="筛选大类入口">
+          {(['combat', 'archive', 'collection'] as const).map((cat) => {
+            const cnt = categoryActiveCount[cat]
+            return (
+              <button
+                key={cat}
+                type="button"
+                className={`mobile-cat-btn${cnt > 0 ? ' has-active' : ''}${mobileActiveCat === cat ? ' is-open' : ''}`}
+                onClick={() => setMobileActiveCat(cat)}
+              >
+                <span className="mobile-cat-title">{CATEGORY_META[cat].title}</span>
+                {cnt > 0 && <span className="mobile-cat-badge num">{cnt}</span>}
+              </button>
+            )
+          })}
+        </div>
+
         <div className="status-bar">
           <div className="result-count">
             {ops ? (
@@ -672,58 +910,71 @@ export function SearchPage() {
           </div>
 
           {countActive > 0 && (
-            <div className="active-bar">
-              {activeChips.map((item) => {
-                const displayVal =
-                  item.dim === 'rarity'
-                    ? `${item.value}星`
-                    : item.dim === 'block'
-                      ? `阻挡 ${item.value}`
-                      : item.value
-                return (
-                  <span
-                    key={`${item.dim}:${item.value}`}
-                    className={`active-pill${item.state === 'exclude' ? ' is-exclude' : ''}`}
-                  >
-                    {item.state === 'exclude' ? '排除 ' : ''}
-                    {item.dimLabel}：{displayVal}
+            <div className="active-bar-wrap">
+              <div className={`active-bar${activeBarExpanded ? ' is-expanded' : ''}`}>
+                {activeChips.map((item) => {
+                  const displayVal =
+                    item.dim === 'rarity'
+                      ? `${item.value}星`
+                      : item.dim === 'block'
+                        ? `阻挡 ${item.value}`
+                        : item.value
+                  return (
+                    <span
+                      key={`${item.dim}:${item.value}`}
+                      className={`active-pill${item.state === 'exclude' ? ' is-exclude' : ''}`}
+                    >
+                      {item.state === 'exclude' ? '排除 ' : ''}
+                      {item.dimLabel}：{displayVal}
+                      <button
+                        type="button"
+                        aria-label={`移除条件 ${item.dimLabel} ${item.value}`}
+                        onClick={() => updateFilter(removeChip(filter, item.dim, item.value))}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )
+                })}
+                {(filter.costMin || filter.costMax) && (
+                  <span className="active-pill">
+                    满潜费用：{curCostMin}–{curCostMax}
                     <button
                       type="button"
-                      aria-label={`移除条件 ${item.dimLabel} ${item.value}`}
-                      onClick={() => updateFilter(removeChip(filter, item.dim, item.value))}
+                      aria-label="移除费用条件"
+                      onClick={() => updateFilter({ ...filter, costMin: '', costMax: '' })}
                     >
                       ×
                     </button>
                   </span>
-                )
-              })}
-              {(filter.costMin || filter.costMax) && (
-                <span className="active-pill">
-                  满潜费用：{curCostMin}–{curCostMax}
+                )}
+                {(filter.dateFrom || filter.dateTo) && (
+                  <span className="active-pill">
+                    编年史：{filter.dateFrom || '开服'} ~ {filter.dateTo || '最新'}
+                    <button
+                      type="button"
+                      aria-label="移除编年史日期区间"
+                      onClick={() => updateFilter({ ...filter, dateFrom: '', dateTo: '' })}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
+              </div>
+              <div className="active-bar-actions">
+                {countActive > 2 && (
                   <button
                     type="button"
-                    aria-label="移除费用条件"
-                    onClick={() => updateFilter({ ...filter, costMin: '', costMax: '' })}
+                    className="btn-ghost active-bar-expand-btn"
+                    onClick={() => setActiveBarExpanded((v) => !v)}
                   >
-                    ×
+                    {activeBarExpanded ? '收起' : `展开 (${countActive})`}
                   </button>
-                </span>
-              )}
-              {(filter.dateFrom || filter.dateTo) && (
-                <span className="active-pill">
-                  编年史：{filter.dateFrom || '开服'} ~ {filter.dateTo || '最新'}
-                  <button
-                    type="button"
-                    aria-label="移除编年史日期区间"
-                    onClick={() => updateFilter({ ...filter, dateFrom: '', dateTo: '' })}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-              <button type="button" className="btn-ghost" onClick={() => updateFilter(emptyFilter())}>
-                清空全部
-              </button>
+                )}
+                <button type="button" className="btn-ghost" onClick={() => updateFilter(emptyFilter())}>
+                  清空全部
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -752,32 +1003,77 @@ export function SearchPage() {
         )}
 
         {ops && filtered.length > 0 && (
-          filter.view === 'grid' ? (
-            <div className="op-grid">
-              {filtered.map((op) => (
-                <OperatorCard key={op.char_id} op={op} />
-              ))}
-            </div>
-          ) : filter.view === 'compact' ? (
-            <div className="op-grid-compact">
-              {filtered.map((op) => (
-                <CompactOperatorCard key={op.char_id} op={op} />
-              ))}
-            </div>
-          ) : (
-            <OperatorTable ops={filtered} />
-          )
+          <>
+            {filter.view === 'grid' ? (
+              <div className="op-grid">
+                {visibleOps.map((op) => (
+                  <OperatorCard key={op.char_id} op={op} backgroundLocation={location} />
+                ))}
+              </div>
+            ) : filter.view === 'compact' ? (
+              <div className="op-grid-compact">
+                {visibleOps.map((op) => (
+                  <CompactOperatorCard key={op.char_id} op={op} backgroundLocation={location} />
+                ))}
+              </div>
+            ) : (
+              <OperatorTable ops={visibleOps} />
+            )}
+            {visibleCount < filtered.length && (
+              <div ref={loadMoreRef} className="list-load-more">
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setVisibleCount((c) => Math.min(filtered.length, c + batchSize))}
+                >
+                  已显示 {visibleOps.length} / {filtered.length} 条 · 点击加载更多
+                </button>
+              </div>
+            )}
+          </>
         )}
       </main>
 
-      <TimelineModal
-        open={timelineOpen}
-        events={timeline}
-        dateFrom={filter.dateFrom}
-        dateTo={filter.dateTo}
-        onApply={(from, to) => updateFilter({ ...filter, dateFrom: from, dateTo: to })}
-        onClose={() => setTimelineOpen(false)}
-      />
+      {mobileActiveCat && (
+        <div className="mobile-cat-sheet" role="dialog" aria-modal="true" aria-label={`${CATEGORY_META[mobileActiveCat].title}专项筛选`}>
+          <div className="mobile-cat-sheet-head">
+            <div>
+              <strong className="sidebar-title">{CATEGORY_META[mobileActiveCat].title}</strong>
+              <p className="mobile-cat-sheet-hint">点按包含/取消，长按 0.5 秒排除/取消</p>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={categoryActiveCount[mobileActiveCat] === 0}
+                onClick={() => resetCategory(mobileActiveCat)}
+              >
+                重置本类
+              </button>
+              <button type="button" className="btn-accent" onClick={() => setMobileActiveCat(null)}>
+                完成
+              </button>
+            </div>
+          </div>
+          <div className="mobile-cat-sheet-body">
+            {(ops || facets) && renderCategoryContent(mobileActiveCat)}
+          </div>
+        </div>
+      )}
+
+      {timelineOpen && (
+        <Suspense fallback={null}>
+          <TimelineModal
+            open={timelineOpen}
+            loading={timelineLoading}
+            events={timeline}
+            dateFrom={filter.dateFrom}
+            dateTo={filter.dateTo}
+            onApply={(from, to) => updateFilter({ ...filter, dateFrom: from, dateTo: to })}
+            onClose={() => setTimelineOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

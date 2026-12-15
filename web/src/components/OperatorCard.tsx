@@ -1,17 +1,27 @@
-import { Link, useLocation } from 'react-router-dom'
+import { memo } from 'react'
+import { Link, type Location } from 'react-router-dom'
 import { avatarUrl } from '../api/client'
 import type { OperatorLite } from '../api/types'
 import { ClassIcon } from './ClassIcon'
 
 /** 标准干员档案卡片（字号饱满、展示职业/分支/满潜费/阻挡/主线/限定/赠送标识） */
-export function OperatorCard({ op }: { op: OperatorLite }) {
-  const location = useLocation()
+export const OperatorCard = memo(function OperatorCard({
+  op,
+  backgroundLocation,
+}: {
+  op: OperatorLite
+  backgroundLocation?: Location
+}) {
   const src = avatarUrl(op.avatar_path)
   const rarityColor = `var(--rarity-${op.rarity_num})`
   const isFreeOnly = op.acq_tier1 === '赠送（非抽取）'
 
   return (
-    <Link to={`/operator/${encodeURIComponent(op.char_id)}`} state={{ backgroundLocation: location }} className="op-card">
+    <Link
+      to={`/operator/${encodeURIComponent(op.char_id)}`}
+      state={backgroundLocation ? { backgroundLocation } : undefined}
+      className="op-card"
+    >
       <div className="op-avatar-box">
         {src ? (
           <img
@@ -54,18 +64,23 @@ export function OperatorCard({ op }: { op: OperatorLite }) {
       </div>
     </Link>
   )
-}
+})
 
 /** 紧凑头像墙卡片（单屏容纳更多干员，适合快速浏览） */
-export function CompactOperatorCard({ op }: { op: OperatorLite }) {
-  const location = useLocation()
+export const CompactOperatorCard = memo(function CompactOperatorCard({
+  op,
+  backgroundLocation,
+}: {
+  op: OperatorLite
+  backgroundLocation?: Location
+}) {
   const src = avatarUrl(op.avatar_path)
   const rarityColor = `var(--rarity-${op.rarity_num})`
 
   return (
     <Link
       to={`/operator/${encodeURIComponent(op.char_id)}`}
-      state={{ backgroundLocation: location }}
+      state={backgroundLocation ? { backgroundLocation } : undefined}
       className="op-compact-card"
       title={`${op.code_name}（★${op.rarity_num} ${op.profession}/${op.sub_profession}）`}
     >
@@ -86,4 +101,4 @@ export function CompactOperatorCard({ op }: { op: OperatorLite }) {
       <div className="op-compact-strip" style={{ background: rarityColor }} />
     </Link>
   )
-}
+})

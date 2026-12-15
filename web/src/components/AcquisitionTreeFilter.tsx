@@ -1,4 +1,5 @@
-import { useState, type MouseEvent } from 'react'
+import { useState } from 'react'
+import { useLongPressExclude } from '../hooks/useLongPressExclude'
 import {
   ACQ_SUBS_BY_CAT,
   getTreeVisualState,
@@ -19,6 +20,48 @@ interface Props {
   subCounts: Map<string, number>
 }
 
+function AcqSplitMainButton({
+  cat,
+  mode,
+  badge,
+  count,
+  onInclude,
+  onExclude,
+}: {
+  cat: string
+  mode: 'none' | 'all' | 'partial' | 'exclude'
+  badge: string
+  count: number
+  onInclude: () => void
+  onExclude: () => void
+}) {
+  const longPressHandlers = useLongPressExclude({ onInclude, onExclude })
+  return (
+    <button
+      type="button"
+      className="prof-split-main"
+      aria-pressed={mode === 'all' ? true : mode === 'partial' || mode === 'exclude' ? 'mixed' : false}
+      title={
+        mode === 'all'
+          ? `已全选${cat}：左键/点按取消，右键/长按整类禁止`
+          : mode === 'partial'
+            ? `${cat}已部分定制（${badge}）：左键/点按清空，右键/长按整类禁止`
+            : mode === 'exclude'
+              ? `已排除${cat}：左键/右键/点按均可取消`
+              : `左键/点按选择${cat}，右键/长按排除`
+      }
+      {...longPressHandlers}
+    >
+      <span>{cat}</span>
+      {badge ? (
+        <span className="prof-partial-badge num">{badge}</span>
+      ) : (
+        <span className="chip-count">{count}</span>
+      )}
+    </button>
+  )
+}
+
 /**
  * 分级获取方式筛选组件：
  * - 一级 4 大渠道：寻访抽取 / 公开招募 / 商店兑换 / 免费赠送
@@ -36,8 +79,7 @@ export function AcquisitionTreeFilter({ filter, onChange, catCounts, subCounts }
     }
   }
 
-  const handleMainRight = (e: MouseEvent<HTMLButtonElement>, cat: string) => {
-    e.preventDefault()
+  const handleMainRight = (cat: string) => {
     const subs = ACQ_SUBS_BY_CAT[cat] ?? []
     onChange(rightClickTreeParent(filter, 'acq_cat', 'acq', cat, subs))
   }
@@ -80,29 +122,14 @@ export function AcquisitionTreeFilter({ filter, onChange, catCounts, subCounts }
 
           return (
             <div className={cls} key={cat}>
-              <button
-                type="button"
-                className="prof-split-main"
-                aria-pressed={vis.mode === 'all' ? true : vis.mode === 'partial' || vis.mode === 'exclude' ? 'mixed' : false}
-                title={
-                  vis.mode === 'all'
-                    ? `已全选${cat}：左键取消，右键整类禁止`
-                    : vis.mode === 'partial'
-                      ? `${cat}已部分定制（${badge}）：左键清空，右键整类禁止`
-                      : vis.mode === 'exclude'
-                        ? `已排除${cat}：左键或右键取消`
-                        : `左键选择${cat}，右键排除`
-                }
-                onClick={() => handleMainLeft(cat)}
-                onContextMenu={(e) => handleMainRight(e, cat)}
-              >
-                <span>{cat}</span>
-                {badge ? (
-                  <span className="prof-partial-badge num">{badge}</span>
-                ) : (
-                  <span className="chip-count">{catCounts.get(cat) ?? 0}</span>
-                )}
-              </button>
+              <AcqSplitMainButton
+                cat={cat}
+                mode={vis.mode}
+                badge={badge}
+                count={catCounts.get(cat) ?? 0}
+                onInclude={() => handleMainLeft(cat)}
+                onExclude={() => handleMainRight(cat)}
+              />
               {subs.length > 0 && (
                 <button
                   type="button"

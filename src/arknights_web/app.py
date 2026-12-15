@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import re
@@ -10,20 +11,64 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from arknights_db.paths import AVATARS_DIST_DIR, ILLUSTS_CACHE_DIR, ROOT_DIR
+from arknights_db.paths import AVATARS_DIST_DIR, DIST_DIR, ILLUSTS_CACHE_DIR, ROOT_DIR
 from arknights_web import queries, story_queries
 from arknights_web.db import connect, connect_stories
 
 WEB_DIST = ROOT_DIR / "web" / "dist"
+MAIN_DB_PATH = DIST_DIR / "arknights.sqlite"
 
 app = FastAPI(title="明日方舟干员资料库", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app.add_middleware(GZipMiddleware, minimum_size=500)
 conn = connect()
 story_conn = connect_stories()
+
+_DB_FINGERPRINT: str | None = None
+
+
+def _get_db_etag(scope: str) -> str:
+    """基于数据库元数据与文件 mtime/size 生成稳定 ETag，供只读大接口做 304 协商缓存。"""
+    global _DB_FINGERPRINT
+    if _DB_FINGERPRINT is None:
+        meta_info = queries.get_meta(conn)
+        stat = MAIN_DB_PATH.stat() if MAIN_DB_PATH.exists() else None
+        raw = (
+            f"{meta_info.get('total_records')}:{meta_info.get('unique_operators')}:"
+            f"{meta_info.get('latest_release')}:{meta_info.get('voice_lines')}:"
+            f"{stat.st_mtime_ns if stat else 0}:{stat.st_size if stat else 0}"
+        )
+        _DB_FINGERPRINT = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+    return f'"{scope}-{_DB_FINGERPRINT}"'
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = etag.strip().strip('"').removesuffix("-gzip")
+    for part in if_none_match.split(","):
+        token = part.strip()
+        if token == "*":
+            return True
+        if token.startswith("W/"):
+            token = token[2:].strip()
+        token = token.strip('"').removesuffix("-gzip")
+        if token == target:
+            return True
+    return False
+
+
+def _etag_json_response(request: Request, scope: str, payload_fn) -> Response:
+    etag = _get_db_etag(scope)
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(content=payload_fn(), headers=headers)
 
 
 def _require_story_db():
@@ -41,18 +86,18 @@ def meta() -> dict:
 
 
 @app.get("/api/operators")
-def operators() -> list[dict]:
-    return queries.list_operators_lite(conn)
+def operators(request: Request) -> Response:
+    return _etag_json_response(request, "ops", lambda: queries.list_operators_lite(conn))
 
 
 @app.get("/api/facets")
-def facets() -> dict:
-    return queries.get_facets(conn)
+def facets(request: Request) -> Response:
+    return _etag_json_response(request, "facets", lambda: queries.get_facets(conn))
 
 
 @app.get("/api/timeline")
-def timeline() -> list[dict]:
-    return queries.get_timeline(conn)
+def timeline(request: Request) -> Response:
+    return _etag_json_response(request, "timeline", lambda: queries.get_timeline(conn))
 
 
 @app.get("/api/operators/{char_id}")
@@ -205,23 +250,32 @@ def operator_illust(id: str = Query(..., min_length=3, max_length=120)) -> FileR
 
 
 class CachedStatic(StaticFiles):
-    """头像文件名稳定，给长缓存。"""
+    """带可配置 Cache-Control 的静态资源目录。"""
+
+    def __init__(self, *args, cache_control: str = "public, max-age=604800", **kwargs):
+        super().__init__(*args, **kwargs)
+        self._cache_control = cache_control
 
     async def get_response(self, path, scope):  # type: ignore[override]
         resp = await super().get_response(path, scope)
-        resp.headers["Cache-Control"] = "public, max-age=604800"
+        if resp.status_code == 200:
+            resp.headers["Cache-Control"] = self._cache_control
         return resp
 
 
 if AVATARS_DIST_DIR.exists():
-    app.mount("/avatars", CachedStatic(directory=AVATARS_DIST_DIR), name="avatars")
+    app.mount("/avatars", CachedStatic(directory=AVATARS_DIST_DIR, cache_control="public, max-age=604800"), name="avatars")
 
 if WEB_DIST.exists():
-    app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
+    app.mount(
+        "/assets",
+        CachedStatic(directory=WEB_DIST / "assets", cache_control="public, max-age=31536000, immutable"),
+        name="assets",
+    )
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa(full_path: str) -> FileResponse:
         candidate = WEB_DIST / full_path
         if full_path and candidate.is_file():
             return FileResponse(candidate)
-        return FileResponse(WEB_DIST / "index.html")
+        return FileResponse(WEB_DIST / "index.html", headers={"Cache-Control": "no-cache"})

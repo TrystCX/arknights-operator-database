@@ -4,6 +4,8 @@ import { api, avatarUrl, illustUrl } from '../api/client'
 import type { OperatorDetail, OperatorStoryGroup, SkinItem, VoiceLine } from '../api/types'
 import { ClassIcon } from '../components/ClassIcon'
 import { ExamBars } from '../components/ExamBars'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { loadLastSearch } from '../state/filters'
 
 type TabKey = 'overview' | 'combat' | 'skins' | 'story' | 'voices' | 'archive'
@@ -58,14 +60,8 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
   const closeModal = () => navigate(-1)
 
-  useEffect(() => {
-    if (!isModal) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = prev
-    }
-  }, [isModal])
+  useDocumentTitle(op ? `${op.code_name} · 干员档案` : '干员档案')
+  useBodyScrollLock(isModal || lightboxOpen)
 
   useEffect(() => {
     let alive = true

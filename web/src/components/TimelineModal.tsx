@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { avatarUrl } from '../api/client'
 import type { TimelineEvent } from '../api/types'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 
 const TYPE_LABEL: Record<string, string> = {
   main: '主线',
@@ -13,6 +14,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 interface Props {
   open: boolean
+  loading?: boolean
   events: TimelineEvent[]
   dateFrom: string
   dateTo: string
@@ -26,7 +28,8 @@ interface Props {
  * - 两点定区间：第 1 次点定起点，悬停任意节点实时高亮区间带，第 2 次点定终点（自动对齐先后）
  * - 支持点年份标题一键选中全年、支持搜活动名或当期干员名定位
  */
-export function TimelineModal({ open, events, dateFrom, dateTo, onApply, onClose }: Props) {
+export function TimelineModal({ open, loading = false, events, dateFrom, dateTo, onApply, onClose }: Props) {
+  useBodyScrollLock(open)
   const [search, setSearch] = useState('')
   const [anchor, setAnchor] = useState<string | null>(null)
   const [hoverDate, setHoverDate] = useState<string | null>(null)
@@ -195,7 +198,8 @@ export function TimelineModal({ open, events, dateFrom, dateTo, onApply, onClose
         </div>
 
         <div className="tl-modal-body">
-          {years.length === 0 && <div className="empty-box">未找到匹配的编年史活动节点。</div>}
+          {loading && events.length === 0 && <div className="empty-box">正在载入编年史版本节点…</div>}
+          {!loading && years.length === 0 && <div className="empty-box">未找到匹配的编年史活动节点。</div>}
           {years.map(([year, list]) => (
             <section className="tl-year-block" id={`tl-year-${year}`} key={year}>
               <div className="tl-year-head">

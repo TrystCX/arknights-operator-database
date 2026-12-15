@@ -12,8 +12,15 @@ import type {
   VoiceLine,
 } from './types'
 
-async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal })
+interface GetOptions {
+  signal?: AbortSignal
+  credentials?: RequestCredentials
+}
+
+async function get<T>(url: string, opts?: AbortSignal | GetOptions): Promise<T> {
+  const init: RequestInit =
+    opts instanceof AbortSignal ? { signal: opts } : { signal: opts?.signal, credentials: opts?.credentials }
+  const res = await fetch(url, init)
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`
     try {

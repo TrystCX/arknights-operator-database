@@ -64,6 +64,10 @@ export interface FacetValue {
 export interface Facets {
   [field: string]: FacetValue[] | unknown
   sub_profession_tree: { profession: string; subs: FacetValue[] }[]
+  max_pot_block?: FacetValue[]
+  cost_bounds?: { min: number; max: number }
+  flag?: FacetValue[]
+  story_groups?: FacetValue[]
 }
 
 export interface Meta {

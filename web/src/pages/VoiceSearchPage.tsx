@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, avatarUrl } from '../api/client'
 import type { VoiceHit } from '../api/types'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
 
 /** 将后端返回的 \u0001...\u0002 高亮标记渲染为安全 React 节点 */
 function HighlightText({ text }: { text: string }) {
@@ -28,6 +29,8 @@ export function VoiceSearchPage() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useDocumentTitle(query ? `语音「${query}」· 语音全文检索` : '语音全文检索')
 
   // 300ms 防抖同步查询词与 URL
   useEffect(() => {

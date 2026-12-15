@@ -2,10 +2,48 @@
 
 from __future__ import annotations
 
+import asyncio
+import gzip
+import json
 import unittest
 
+from arknights_web import app as web_app
 from arknights_web import queries
 from arknights_web.db import connect
+
+
+def _asgi_get(path: str, headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], bytes]:
+    raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in (headers or {}).items()]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("utf-8"),
+        "query_string": b"",
+        "headers": raw_headers,
+        "client": ("127.0.0.1", 0),
+        "server": ("127.0.0.1", 8000),
+    }
+    status_code = 500
+    resp_headers: dict[str, str] = {}
+    chunks: list[bytes] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict) -> None:
+        nonlocal status_code, resp_headers
+        if message["type"] == "http.response.start":
+            status_code = message["status"]
+            resp_headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in message.get("headers", [])}
+        elif message["type"] == "http.response.body":
+            chunks.append(message.get("body", b""))
+
+    asyncio.run(web_app.app(scope, receive, send))
+    return status_code, resp_headers, b"".join(chunks)
 
 
 class TestWebQueries(unittest.TestCase):
@@ -114,6 +152,46 @@ class TestWebQueries(unittest.TestCase):
         # tags 不含空字符串
         for op in queries.list_operators_lite(self.conn):
             self.assertNotIn("", op["tags"])
+
+        # 新增轻量分面字段（max_pot_block / cost_bounds / flag / story_groups）
+        self.assertEqual(sum(x["count"] for x in facets["max_pot_block"]), len(lite_by_id))
+        self.assertIn("cost_bounds", facets)
+        self.assertLessEqual(facets["cost_bounds"]["min"], facets["cost_bounds"]["max"])
+        self.assertGreaterEqual(len(facets["flag"]), 6)
+        self.assertGreater(len(facets["story_groups"]), 10)
+
+    def test_http_gzip_etag_and_cache_headers(self) -> None:
+        status, headers, body = _asgi_get("/api/operators", {"Accept-Encoding": "gzip"})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("content-encoding"), "gzip")
+        self.assertEqual(headers.get("cache-control"), "no-cache")
+        etag = headers.get("etag")
+        self.assertTrue(etag)
+        parsed = json.loads(gzip.decompress(body).decode("utf-8"))
+        self.assertIsInstance(parsed, list)
+        self.assertGreater(len(parsed), 400)
+
+        for ep in ("/api/operators", "/api/facets", "/api/timeline"):
+            st1, h1, _ = _asgi_get(ep, {"Accept-Encoding": "gzip"})
+            self.assertEqual(st1, 200)
+            st304, _, b304 = _asgi_get(ep, {"If-None-Match": h1["etag"]})
+            self.assertEqual(st304, 304)
+            self.assertEqual(b304, b"")
+
+        if (web_app.WEB_DIST / "index.html").exists():
+            resp_html = web_app.spa("")
+            self.assertEqual(resp_html.headers.get("cache-control"), "no-cache")
+            js_files = list((web_app.WEB_DIST / "assets").glob("index-*.js"))
+            if js_files:
+                static_assets = web_app.CachedStatic(
+                    directory=web_app.WEB_DIST / "assets",
+                    cache_control="public, max-age=31536000, immutable",
+                )
+                resp_js = asyncio.run(
+                    static_assets.get_response(js_files[0].name, {"type": "http", "method": "GET", "headers": []}),
+                )
+                self.assertEqual(resp_js.status_code, 200)
+                self.assertEqual(resp_js.headers.get("cache-control"), "public, max-age=31536000, immutable")
 
 
 if __name__ == "__main__":

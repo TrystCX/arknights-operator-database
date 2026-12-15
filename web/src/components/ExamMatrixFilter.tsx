@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { toggleExclude, toggleInclude, type FilterState } from '../state/filters'
+import { useLongPressExclude } from '../hooks/useLongPressExclude'
+import { toggleExclude, toggleInclude, type ChipState, type FilterState } from '../state/filters'
 
 const EXAM_ROWS = [
   { key: 'strength', label: '物理强度' },
@@ -16,6 +17,43 @@ const SHORT_GRADE: Record<string, string> = {
   未检测: '未检',
 }
 
+function ExamCellButton({
+  rowLabel,
+  grade,
+  count,
+  state,
+  onInclude,
+  onExclude,
+}: {
+  rowLabel: string
+  grade: string
+  count: number
+  state?: ChipState
+  onInclude: () => void
+  onExclude: () => void
+}) {
+  const longPressHandlers = useLongPressExclude({ onInclude, onExclude })
+  const cls = [
+    'exam-cell-btn',
+    state === 'include' && 'is-include',
+    state === 'exclude' && 'is-exclude',
+    count === 0 && !state && 'is-zero',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <button
+      type="button"
+      className={cls}
+      aria-pressed={state === 'include' ? true : state === 'exclude' ? 'mixed' : false}
+      title={`${rowLabel} · ${grade}（当前匹配 ${count} 条）｜左键/点按包含，右键/长按排除`}
+      {...longPressHandlers}
+    >
+      {SHORT_GRADE[grade] ?? grade}
+    </button>
+  )
+}
 interface Props {
   filter: FilterState
   onChange: (next: FilterState) => void
@@ -67,35 +105,17 @@ export function ExamMatrixFilter({ filter, onChange, countsByDim }: Props) {
               <div className="exam-matrix-row" key={row.key}>
                 <span className="exam-matrix-label">{row.label}</span>
                 <div className="exam-matrix-cells">
-                  {GRADES.map((grade) => {
-                    const state = selected[grade]
-                    const count = counts.get(grade) ?? 0
-                    const cls = [
-                      'exam-cell-btn',
-                      state === 'include' && 'is-include',
-                      state === 'exclude' && 'is-exclude',
-                      count === 0 && !state && 'is-zero',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')
-
-                    return (
-                      <button
-                        key={grade}
-                        type="button"
-                        className={cls}
-                        aria-pressed={state === 'include'}
-                        title={`${row.label} · ${grade}（当前匹配 ${count} 条）｜左键包含，右键排除`}
-                        onClick={() => onChange(toggleInclude(filter, row.key, grade))}
-                        onContextMenu={(e) => {
-                          e.preventDefault()
-                          onChange(toggleExclude(filter, row.key, grade))
-                        }}
-                      >
-                        {SHORT_GRADE[grade] ?? grade}
-                      </button>
-                    )
-                  })}
+                  {GRADES.map((grade) => (
+                    <ExamCellButton
+                      key={grade}
+                      rowLabel={row.label}
+                      grade={grade}
+                      count={counts.get(grade) ?? 0}
+                      state={selected[grade]}
+                      onInclude={() => onChange(toggleInclude(filter, row.key, grade))}
+                      onExclude={() => onChange(toggleExclude(filter, row.key, grade))}
+                    />
+                  ))}
                 </div>
               </div>
             )

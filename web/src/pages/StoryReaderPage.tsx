@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, avatarUrl } from '../api/client'
 import type { StoryReaderData } from '../api/types'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
 
 const TYPE_LABEL: Record<string, string> = {
   main: '主线',
@@ -20,6 +21,8 @@ export function StoryReaderPage() {
   const [data, setData] = useState<StoryReaderData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [focusCursor, setFocusCursor] = useState(0)
+
+  useDocumentTitle(data ? `${data.story_name} · ${data.group_name}` : '剧情阅读')
 
   useEffect(() => {
     let alive = true

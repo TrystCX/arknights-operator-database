@@ -1,4 +1,5 @@
-import { useState, type MouseEvent } from 'react'
+import { useState } from 'react'
+import { useLongPressExclude } from '../hooks/useLongPressExclude'
 import {
   getProfessionVisualState,
   leftClickProfession,
@@ -20,9 +21,52 @@ interface Props {
   subCounts: Map<string, number>
 }
 
+function ProfSplitMainButton({
+  prof,
+  mode,
+  badge,
+  count,
+  onInclude,
+  onExclude,
+}: {
+  prof: string
+  mode: 'none' | 'all' | 'partial' | 'exclude'
+  badge: string
+  count: number
+  onInclude: () => void
+  onExclude: () => void
+}) {
+  const longPressHandlers = useLongPressExclude({ onInclude, onExclude })
+  return (
+    <button
+      type="button"
+      className="prof-split-main"
+      aria-pressed={mode === 'all' ? true : mode === 'partial' || mode === 'exclude' ? 'mixed' : false}
+      title={
+        mode === 'all'
+          ? `已全选${prof}：左键/点按取消，右键/长按整类禁止`
+          : mode === 'partial'
+            ? `${prof}已部分定制（${badge}）：左键/点按清空，右键/长按整类禁止`
+            : mode === 'exclude'
+              ? `已禁止${prof}：左键/右键/点按均可取消`
+              : `左键/点按全选${prof}，右键/长按整类禁止`
+      }
+      {...longPressHandlers}
+    >
+      <ClassIcon profession={prof} size={18} />
+      <span>{prof}</span>
+      {badge ? (
+        <span className="prof-partial-badge num">{badge}</span>
+      ) : (
+        <span className="chip-count">{count}</span>
+      )}
+    </button>
+  )
+}
+
 /**
  * 八大职业与分支分体式联动组件：
- * - 左半区：左键全选/取消，右键整类禁止（同时清空旗下分支）；自动展示全选 / 半选 / 禁止态
+ * - 左半区：左键/点按全选/取消，右键/长按整类禁止（同时清空旗下分支）；自动展示全选 / 半选 / 禁止态
  * - 右半区「▾」：仅展开/切换下方分支操作面板，绝不误改当前选中状态
  */
 export function ProfessionTreeFilter({ filter, onChange, subsByProf, profCounts, subCounts }: Props) {
@@ -40,8 +84,7 @@ export function ProfessionTreeFilter({ filter, onChange, subsByProf, profCounts,
     }
   }
 
-  const handleMainRight = (e: MouseEvent<HTMLButtonElement>, prof: string) => {
-    e.preventDefault()
+  const handleMainRight = (prof: string) => {
     const subs = subsByProf[prof] ?? []
     onChange(rightClickProfession(filter, prof, subs))
   }
@@ -84,30 +127,14 @@ export function ProfessionTreeFilter({ filter, onChange, subsByProf, profCounts,
 
           return (
             <div className={cls} key={prof}>
-              <button
-                type="button"
-                className="prof-split-main"
-                aria-pressed={vis.mode === 'all' ? true : vis.mode === 'partial' || vis.mode === 'exclude' ? 'mixed' : false}
-                title={
-                  vis.mode === 'all'
-                    ? `已全选${prof}：左键取消，右键整类禁止`
-                    : vis.mode === 'partial'
-                      ? `${prof}已部分定制（${badge}）：左键一键清空，右键整类禁止`
-                      : vis.mode === 'exclude'
-                        ? `已禁止${prof}：左键或右键取消`
-                        : `左键全选${prof}，右键整类禁止`
-                }
-                onClick={() => handleMainLeft(prof)}
-                onContextMenu={(e) => handleMainRight(e, prof)}
-              >
-                <ClassIcon profession={prof} size={18} />
-                <span>{prof}</span>
-                {badge ? (
-                  <span className="prof-partial-badge num">{badge}</span>
-                ) : (
-                  <span className="chip-count">{profCounts.get(prof) ?? 0}</span>
-                )}
-              </button>
+              <ProfSplitMainButton
+                prof={prof}
+                mode={vis.mode}
+                badge={badge}
+                count={profCounts.get(prof) ?? 0}
+                onInclude={() => handleMainLeft(prof)}
+                onExclude={() => handleMainRight(prof)}
+              />
               <button
                 type="button"
                 className="prof-split-arrow"

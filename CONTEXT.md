@@ -21,15 +21,16 @@
 │   │   ├── parse/                 # core / filters / profile / prts_parser / skins / story / voices / combat_mechanics
 │   │   └── build/                 # merge / timeline / stories / export_json / export_sqlite / export_avatars / validate
 │   └── arknights_web/             # 只读 API 服务 (`python -m arknights_web`)
-│       ├── app.py                 # FastAPI 路由、/api/illust 按需代理缓存、静态文件与 SPA 回退
+│       ├── app.py                 # FastAPI 路由、GZip/ETag 协商缓存、静态资源缓存、/api/illust 代理与 SPA 回退
 │       ├── db.py                  # 主库与剧情库连接
 │       ├── queries.py             # 干员列表、分面、详情、时间轴、语音检索查询
 │       └── story_queries.py       # 剧情合集、全文检索、阅读器（注入博士头像 avatars/doctor.avif）
 ├── web/src/
 │   ├── App.tsx                    # 路由：/、/operator/:charId（支持弹窗态）、/voices、/stories、/story/*
-│   ├── api/{client.ts,types.ts}   # API 请求封装与 TS 类型定义
+│   ├── api/{client.ts,cache.ts,types.ts} # API 封装、IndexedDB SWR/单飞缓存与 TS 类型定义
+│   ├── hooks/                     # useDocumentTitle / useBodyScrollLock / useLongPressExclude
 │   ├── state/filters.ts           # 检索筛选状态与 URL 持久化
-│   ├── pages/                     # SearchPage / OperatorPage / VoiceSearchPage / StorySearchPage / StoryReaderPage / NotFound
+│   ├── pages/                     # 路由懒加载：SearchPage(直出) / OperatorPage / VoiceSearchPage / StorySearchPage / StoryReaderPage / NotFound
 │   ├── components/                # 筛选器（职业树/获取树/体检矩阵/剧情出场/双滑块/三态芯片）、卡片/表格、时间轴弹窗
 │   └── styles/{tokens.css,layout.css}
 ├── tests/                         # test_parsers.py / test_web_queries.py / test_story_queries.py

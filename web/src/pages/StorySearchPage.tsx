@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { loadOperatorsSWR } from '../api/cache'
 import { api, avatarUrl } from '../api/client'
 import type { OperatorLite, StoryGroup, StorySearchHit } from '../api/types'
+import { useDocumentTitle } from '../hooks/useDocumentTitle'
 
 const STORY_TYPES: { key: string; label: string }[] = [
   { key: '', label: '全部剧情' },
@@ -52,8 +54,16 @@ export function StorySearchPage() {
   const [groupFilter, setGroupFilter] = useState('')
   const [openGroupId, setOpenGroupId] = useState<string | null>(null)
 
+  useDocumentTitle(query ? `剧情「${query}」· 剧情全文检索` : '剧情全文检索与目录')
+
   useEffect(() => {
-    api.operators().then(setOps).catch(() => {})
+    let alive = true
+    loadOperatorsSWR((data) => {
+      if (alive) setOps(data)
+    }).catch(() => {})
+    return () => {
+      alive = false
+    }
   }, [])
 
   // 去重按同一角色提供干员筛选列表（本体+异格自动统一，优先显示本体干员名称）
@@ -163,11 +173,10 @@ export function StorySearchPage() {
             onChange={(e) => setInput(e.target.value)}
           />
           <select
-            className="sort-select"
+            className="sort-select story-op-select"
             aria-label="限定说话干员"
             value={charId}
             onChange={(e) => syncUrl(query, entryType, e.target.value)}
-            style={{ minWidth: 180 }}
           >
             <option value="">全部说话人（不限干员）</option>
             {uniquePersons.map((op) => (

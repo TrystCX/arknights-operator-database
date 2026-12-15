@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, type Location } from 'react-router-dom'
-import { api } from './api/client'
+import { getMetaCached } from './api/cache'
 import type { Meta } from './api/types'
-import { NotFound } from './pages/NotFound'
-import { OperatorPage } from './pages/OperatorPage'
 import { SearchPage } from './pages/SearchPage'
-import { StoryReaderPage } from './pages/StoryReaderPage'
-import { StorySearchPage } from './pages/StorySearchPage'
-import { VoiceSearchPage } from './pages/VoiceSearchPage'
 import { loadLastSearch } from './state/filters'
+
+const OperatorPage = lazy(() => import('./pages/OperatorPage').then((m) => ({ default: m.OperatorPage })))
+const VoiceSearchPage = lazy(() => import('./pages/VoiceSearchPage').then((m) => ({ default: m.VoiceSearchPage })))
+const StorySearchPage = lazy(() => import('./pages/StorySearchPage').then((m) => ({ default: m.StorySearchPage })))
+const StoryReaderPage = lazy(() => import('./pages/StoryReaderPage').then((m) => ({ default: m.StoryReaderPage })))
+const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })))
 
 function Topbar({ meta }: { meta: Meta | null }) {
   const location = useLocation()
@@ -17,7 +18,7 @@ function Topbar({ meta }: { meta: Meta | null }) {
 
   return (
     <header className="topbar">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 28, height: '100%' }}>
+      <div className="topbar-inner">
         <Link to={searchHomeTo} className="brand">
           <span className="brand-mark" aria-hidden="true" />
           <span className="brand-title">明日方舟干员资料库</span>
@@ -63,7 +64,7 @@ function AppRoutes() {
   const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation
 
   return (
-    <>
+    <Suspense fallback={<div className="route-loading">正在载入页面…</div>}>
       <Routes location={backgroundLocation || location}>
         <Route path="/" element={<SearchPage />} />
         <Route path="/operator/:charId" element={<OperatorPage />} />
@@ -77,7 +78,7 @@ function AppRoutes() {
           <Route path="/operator/:charId" element={<OperatorPage isModal />} />
         </Routes>
       )}
-    </>
+    </Suspense>
   )
 }
 
@@ -85,7 +86,7 @@ export default function App() {
   const [meta, setMeta] = useState<Meta | null>(null)
 
   useEffect(() => {
-    api.meta().then(setMeta).catch(() => {})
+    getMetaCached().then(setMeta).catch(() => {})
   }, [])
 
   return (

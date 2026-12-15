@@ -97,16 +97,34 @@ def get_facets(conn: sqlite3.Connection) -> dict:
     ops = list_operators_lite(conn)
     single = ["rarity_num", "profession", "position", "faction", "race", "birthplace",
               "gender", "is_infected", "arts_special_type", "acq_tier1", "skin_count",
-              "anti_air_type", "limited_series", "release_activity_type", *EXAM_FIELDS]
-    facets: dict[str, list[dict]] = {}
+              "anti_air_type", "limited_series", "release_activity_type", "max_pot_block", *EXAM_FIELDS]
+    facets: dict[str, list[dict] | dict[str, int]] = {}
     for field in single:
         cnt = Counter(op[field] for op in ops if op[field] not in (None, ""))
         facets[field] = [{"value": v, "count": c} for v, c in cnt.most_common()]
-    for field in ("tags", "acq_categories", "acq_tier2_list", "skin_brands", "garrison_phases", "damage_types", "story_types"):
+    for field in ("tags", "acq_categories", "acq_tier2_list", "skin_brands", "garrison_phases", "damage_types", "story_types", "story_groups"):
         cnt = Counter(v for op in ops for v in op[field])
         facets[field] = [{"value": v, "count": c} for v, c in cnt.most_common()]
     years = Counter((op["cn_release_date"] or "")[:4] for op in ops if op["cn_release_date"])
     facets["release_year"] = [{"value": y, "count": c} for y, c in sorted(years.items())]
+
+    flag_defs = (
+        ("限定", lambda o: bool(o.get("is_limited"))),
+        ("限定陪跑", lambda o: bool(o.get("is_limited_companion"))),
+        ("联动", lambda o: bool(o.get("is_collab"))),
+        ("异格", lambda o: bool(o.get("is_alter"))),
+        ("升变形态", lambda o: bool(o.get("is_class_change"))),
+        ("卫戍协议登场", lambda o: bool(o.get("garrison_appeared"))),
+    )
+    facets["flag"] = [
+        {"value": label, "count": sum(1 for op in ops if pred(op))}
+        for label, pred in flag_defs
+    ]
+    if ops:
+        costs = [op["max_pot_dp_cost"] for op in ops if op.get("max_pot_dp_cost") is not None]
+        facets["cost_bounds"] = {"min": min(costs) if costs else 0, "max": max(costs) if costs else 36}
+    else:
+        facets["cost_bounds"] = {"min": 0, "max": 36}
 
     tree: dict[str, Counter] = {}
     for op in ops:
