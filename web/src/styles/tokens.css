@@ -1,12 +1,13 @@
-/* 莱茵生命双维度语义映射层（亮/暗高对比校准） */
+/* 莱茵生命 v3.0 语义映射层（亮/暗高对比校准） */
 :root {
   --bg-canvas: var(--rl-bg);
-  --bg-topbar: var(--rl-surface-glass);
+  --bg-topbar: var(--rl-surface);
   --bg-panel: var(--rl-surface);
   --bg-elevated: var(--rl-surface-recessed);
   --bg-hover: var(--rl-surface-hover);
 
   --line: var(--rl-grid);
+  --line-border: var(--rl-border);
   --line-strong: var(--rl-grid-strong);
 
   --text-primary: var(--rl-ink);
@@ -14,29 +15,29 @@
   --text-muted: var(--rl-ink-muted);
 
   --accent: var(--rl-accent-signal);
-  --accent-deep: var(--rl-accent-orange-ink);
-  --accent-ink: var(--rl-ink-inverse);
-  --accent-soft: var(--rl-accent-orange-soft);
+  --accent-deep: var(--rl-accent-text);
+  --accent-ink: var(--rl-accent-ink);
+  --accent-soft: var(--rl-accent-soft);
 
   --warn: var(--rl-signal-caution);
-  --warn-soft: rgba(184, 118, 11, 0.12);
+  --warn-soft: rgba(150, 91, 0, 0.10);
   --free: var(--rl-signal-nominal);
-  --free-soft: rgba(30, 142, 90, 0.11);
+  --free-soft: rgba(24, 117, 75, 0.10);
   --danger: var(--rl-signal-fault);
-  --danger-bg: rgba(201, 54, 44, 0.12);
-  --danger-ink: #9e241c;
+  --danger-bg: rgba(184, 43, 38, 0.10);
+  --danger-ink: #9e201b;
 
-  --collab-ink: #6d42b8;
-  --collab-bg: rgba(109, 66, 184, 0.1);
-  --collab-border: rgba(109, 66, 184, 0.42);
+  --collab-ink: #6439ad;
+  --collab-bg: rgba(100, 57, 173, 0.10);
+  --collab-border: rgba(100, 57, 173, 0.38);
 
-  /* 亮色模式 PRTS 星级色（高对比校准） */
-  --rarity-1: #5e6268;
-  --rarity-2: #7a820f;
-  --rarity-3: #1e6fa8;
-  --rarity-4: #7848b8;
-  --rarity-5: #a87610;
-  --rarity-6: #d4580a;
+  /* 亮色模式 PRTS 星级色（白底 WCAG AA >= 4.5:1 校准） */
+  --rarity-1: #54585e;
+  --rarity-2: #62690a;
+  --rarity-3: #1a6296;
+  --rarity-4: #6a3ba8;
+  --rarity-5: #8c6008;
+  --rarity-6: #bf4b06;
 
   /* 头像深色保护层专用高亮星级色（全昼夜通用） */
   --rarity-on-dark-1: #bababa;
@@ -47,21 +48,22 @@
   --rarity-on-dark-6: #ff9433;
 
   --font-body: var(--rl-font-sans);
-  --font-display: 'Oswald', var(--rl-font-mono);
+  --font-display: var(--rl-font-sans);
   --font-mono: var(--rl-font-mono);
+  --font-watermark: var(--rl-font-watermark);
 
   --topbar-h: var(--rl-topbar-height);
 }
 
 [data-rhine-mode='dark'] {
-  --warn-soft: rgba(232, 122, 36, 0.16);
-  --free-soft: rgba(34, 184, 207, 0.13);
-  --danger-bg: rgba(242, 92, 84, 0.16);
-  --danger-ink: #ffaaa3;
+  --warn-soft: rgba(229, 169, 60, 0.16);
+  --free-soft: rgba(56, 179, 124, 0.14);
+  --danger-bg: rgba(240, 104, 98, 0.16);
+  --danger-ink: #ffaba6;
 
-  --collab-ink: #d6b6ff;
-  --collab-bg: rgba(191, 150, 237, 0.12);
-  --collab-border: rgba(191, 150, 237, 0.55);
+  --collab-ink: #c7a4f7;
+  --collab-bg: rgba(199, 164, 247, 0.14);
+  --collab-border: rgba(199, 164, 247, 0.48);
 
   /* 暗色模式 PRTS 官方高亮星级色 */
   --rarity-1: #bababa;
@@ -72,18 +74,14 @@
   --rarity-6: #ff9433;
 }
 
-[data-rhine-theme='corporate'][data-rhine-mode='dark'] {
-  --accent-soft: var(--rl-accent-teal-soft);
-}
-
-[data-rhine-theme='dorothy'] {
-  --accent-soft: var(--rl-accent-teal-soft);
-}
-
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  scrollbar-gutter: stable;
 }
 
 html,
@@ -96,14 +94,14 @@ body {
   background-size: 16px 16px;
   color: var(--rl-ink);
   font-family: var(--font-body);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--rl-text-body);
+  line-height: var(--rl-lh-body);
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
   background: var(--rl-accent-signal);
-  color: var(--rl-ink-inverse);
+  color: var(--rl-accent-ink);
 }
 
 a {
@@ -122,15 +120,26 @@ input {
   caret-color: var(--rl-accent-signal);
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: var(--rl-ink-muted);
+  opacity: 1;
+}
+
 button {
   cursor: pointer;
 }
 
-.num,
 .mono {
-  font-family: var(--font-display);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
+  font-feature-settings: 'tnum' 1;
+}
+
+.num {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }
 
 ::-webkit-scrollbar {
@@ -141,10 +150,11 @@ button {
   background: var(--rl-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--rl-grid-strong);
+  background: var(--rl-border);
+  border-radius: var(--rl-radius-xs);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--rl-ink-muted);
+  background: var(--rl-grid-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {

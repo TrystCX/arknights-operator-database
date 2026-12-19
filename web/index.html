@@ -7,14 +7,12 @@
     <script>
       ;(function () {
         try {
-          var t = localStorage.getItem('rl_theme')
-          var m = localStorage.getItem('rl_mode')
-          document.documentElement.dataset.rhineTheme =
-            t === 'corporate' || t === 'lone-trail' || t === 'dorothy' ? t : 'corporate'
-          document.documentElement.dataset.rhineMode = m === 'light' || m === 'dark' ? m : 'light'
-        } catch (e) {
+          var m = localStorage.getItem('rl_mode') === 'dark' ? 'dark' : 'light'
+          document.documentElement.dataset.rhineMode = m
           document.documentElement.dataset.rhineTheme = 'corporate'
+        } catch (e) {
           document.documentElement.dataset.rhineMode = 'light'
+          document.documentElement.dataset.rhineTheme = 'corporate'
         }
       })()
     </script>

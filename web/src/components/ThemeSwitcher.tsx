@@ -1,40 +1,21 @@
-import { useRhineTheme, type RhineTheme } from '../hooks/useRhineTheme'
-
-const VARIANTS: { id: RhineTheme; short: string; label: string }[] = [
-  { id: 'corporate', short: 'CORP', label: '莱茵公司本体' },
-  { id: 'lone-trail', short: 'LONE', label: '孤星宇航' },
-  { id: 'dorothy', short: 'DRTH', label: '绿野幻梦' },
-]
+import { useRhineTheme } from '../hooks/useRhineTheme'
 
 export function ThemeSwitcher() {
-  const { theme, mode, setTheme, toggleMode } = useRhineTheme()
+  const { mode, toggleMode } = useRhineTheme()
+  const isDark = mode === 'dark'
 
   return (
-    <div className="rl-switch-group" role="group" aria-label="莱茵终端主题与昼夜模式切换">
-      {VARIANTS.map((v) => {
-        const active = theme === v.id
-        return (
-          <button
-            key={v.id}
-            type="button"
-            className={`rl-toggle-switch${active ? ' is-active' : ''}`}
-            aria-pressed={active}
-            title={`切换主题：${v.label}`}
-            onClick={() => setTheme(v.id)}
-          >
-            {v.short}
-          </button>
-        )
-      })}
+    <div className="rl-switch-group" role="group" aria-label="明暗主题切换">
       <button
         type="button"
-        className={`rl-toggle-switch rl-mode-btn${mode === 'dark' ? ' is-dark' : ''}`}
-        aria-pressed={mode === 'dark'}
-        title={mode === 'light' ? '切换为夜间行动态（Dark）' : '切换为日间档案态（Light）'}
+        className={`rl-toggle-switch rl-mode-btn${isDark ? ' is-dark' : ''}`}
+        aria-pressed={isDark}
+        aria-label={isDark ? '切换为亮色模式（实验室冷白）' : '切换为暗色模式（哑光冷石墨）'}
+        title={isDark ? '当前：暗色（哑光冷石墨）· 点击切换亮色（实验室冷白）' : '当前：亮色（实验室冷白）· 点击切换暗色（哑光冷石墨）'}
         onClick={toggleMode}
       >
         <span className="rl-mode-dot" aria-hidden="true" />
-        <span>{mode === 'light' ? 'LIGHT' : 'DARK'}</span>
+        <span>{isDark ? 'DARK' : 'LIGHT'}</span>
       </button>
     </div>
   )

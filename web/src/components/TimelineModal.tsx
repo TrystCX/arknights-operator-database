@@ -126,7 +126,7 @@ export function TimelineModal({ open, loading = false, events, dateFrom, dateTo,
       <div className="tl-modal" onClick={(e) => e.stopPropagation()}>
         <header className="tl-modal-head">
           <div>
-            <div className="rhine-kicker mono rhine-auth-reveal">SCIEN // CHRONOLOGY MATRIX</div>
+            <div className="rhine-kicker mono">SCIEN // CHRONOLOGY MATRIX</div>
             <h2 className="tl-modal-title">明日方舟编年史节点区间</h2>
             <p className="tl-modal-sub">
               {anchor

@@ -137,10 +137,10 @@ export function StoryReaderPage() {
   return (
     <div className={`reader-page${activePersonId ? ' has-focus-op' : ''}`}>
       <div className="reader-top-nav">
-        <Link to="/stories" className="back-link" style={{ marginBottom: 0 }}>
+        <Link to="/stories" className="back-link reader-back-inline">
           返回剧情检索与目录
         </Link>
-        <span className="num" style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+        <span className="num reader-count-meta">
           共 {data.line_count} 条文本
         </span>
       </div>
@@ -174,7 +174,7 @@ export function StoryReaderPage() {
                   >
                     {src && <img src={src} alt="" width={24} height={24} />}
                     <span>{c.code_name}</span>
-                    <span className="num" style={{ fontSize: 12, color: isActive ? 'var(--rl-ink-inverse)' : 'var(--text-muted)' }}>
+                    <span className="num reader-cast-count">
                       {c.line_count}
                     </span>
                   </button>

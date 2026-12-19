@@ -23,54 +23,48 @@ function Topbar({ meta, metaError }: { meta: Meta | null; metaError: boolean }) 
 
   return (
     <header className="topbar">
-      <div className="topbar-inner">
-        <Link to={searchHomeTo} className="brand">
-          <RhineEmblem width={34} className="brand-emblem" />
-          <span className="brand-lockup">
-            <span className="brand-title">明日方舟干员资料库</span>
-            <span className="brand-sub mono">RHINE LAB // HR ARCHIVE</span>
-          </span>
-        </Link>
-
-        <nav className="topbar-nav" aria-label="主导航">
-          <NavLink to={searchHomeTo} end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-            干员检索台
-          </NavLink>
-          <NavLink to="/voices" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-            语音全文检索
-          </NavLink>
-          <NavLink to="/stories" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-            剧情全文检索
-          </NavLink>
-        </nav>
-      </div>
-
-      <div className="topbar-right">
-        {meta && (
-          <div className="topbar-meta">
-            <span>
-              档案 <strong className="num">{meta.unique_operators}</strong>
+      <div className="topbar-container">
+        <div className="topbar-inner">
+          <Link to={searchHomeTo} className="brand">
+            <RhineEmblem width={32} className="brand-emblem" />
+            <span className="brand-lockup">
+              <span className="brand-title">明日方舟干员资料库</span>
+              <span className="brand-sub mono">RHINE LAB // HR ARCHIVE</span>
             </span>
-            <span>
-              语音 <strong className="num">{meta.voice_lines.toLocaleString('zh-CN')}</strong>
-            </span>
-            {meta.stories && (
+          </Link>
+
+          <nav className="topbar-nav" aria-label="主导航">
+            <NavLink to={searchHomeTo} end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              干员检索台
+            </NavLink>
+            <NavLink to="/voices" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              语音全文检索
+            </NavLink>
+            <NavLink to="/stories" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+              剧情全文检索
+            </NavLink>
+          </nav>
+        </div>
+
+        <div className="topbar-right">
+          {meta && (
+            <div className="topbar-meta">
               <span>
-                剧情 <strong className="num">{meta.stories.total_stories.toLocaleString('zh-CN')}</strong>
+                档案 <strong className="num">{meta.unique_operators}</strong>
               </span>
-            )}
-            <span>
-              REV <strong className="num">{meta.latest_release}</strong>
-            </span>
-          </div>
-        )}
+              <span>
+                REV <strong className="mono">{meta.latest_release}</strong>
+              </span>
+            </div>
+          )}
 
-        <span className="rl-status-pill" data-state={sysState} title={`终端遥测状态：${sysLabel}`}>
-          <i className="rl-dot" aria-hidden="true" />
-          <span className="mono rl-status-text">SYS: {sysLabel}</span>
-        </span>
+          <span className="rl-status-pill" data-state={sysState} title={`终端遥测状态：${sysLabel}`}>
+            <i className="rl-dot" aria-hidden="true" />
+            <span className="mono rl-status-text">SYS: {sysLabel}</span>
+          </span>
 
-        <ThemeSwitcher />
+          <ThemeSwitcher />
+        </div>
       </div>
     </header>
   )

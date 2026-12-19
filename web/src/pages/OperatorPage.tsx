@@ -6,7 +6,6 @@ import { ClassIcon } from '../components/ClassIcon'
 import { ExamBars } from '../components/ExamBars'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { useScrambleText } from '../hooks/useScrambleText'
 import { loadLastSearch } from '../state/filters'
 
 type TabKey = 'overview' | 'combat' | 'skins' | 'story' | 'voices' | 'archive'
@@ -63,7 +62,6 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
   useDocumentTitle(op ? `${op.code_name} · 干员档案` : '干员档案')
   useBodyScrollLock(isModal || lightboxOpen)
-  const decodedCharId = useScrambleText(op ? op.char_id.toUpperCase() : '')
 
   useEffect(() => {
     let alive = true
@@ -215,7 +213,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
       <button type="button" className="back-link" onClick={closeModal}>
         ← 返回干员检索台
       </button>
-      <span className="rhine-kicker mono rhine-auth-reveal">HR // ARCHIVE CHANNEL</span>
+      <span className="rhine-kicker mono">HR // ARCHIVE CHANNEL</span>
       <button type="button" className="detail-modal-close" aria-label="关闭干员详情弹窗" onClick={closeModal}>
         关闭 ×
       </button>
@@ -257,11 +255,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
     <div className="detail-page">
       {topNavBar}
 
-      <header className={`detail-hero rl-reticle${hasGallery ? ' hero-immersive' : ''}`}>
-        <svg className="hero-datum-svg" viewBox="0 0 260 44" fill="none" aria-hidden="true">
-          <path className="rl-datum-draw" pathLength="1" d="M2 38 L34 8 H258" stroke="currentColor" strokeWidth="1" />
-          <circle cx="34" cy="8" r="2.5" fill="currentColor" />
-        </svg>
+      <header className={`detail-hero${hasGallery ? ' hero-immersive' : ''}`}>
         {op.appellation && (
           <div className="hero-ghost-name" aria-hidden="true">
             {op.appellation.toUpperCase()}
@@ -312,9 +306,9 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
         <div className="hero-foreground">
           <div className="hero-info">
-            <div className="rhine-kicker mono">HR // SPECIMEN · {decodedCharId}</div>
+            <div className="rhine-kicker mono">HR // SPECIMEN · {op.char_id.toUpperCase()}</div>
             {op.appellation && <div className="hero-en">{op.appellation}</div>}
-            <div key={op.char_id} className="hero-title-row rl-redaction-wrap is-revealing">
+            <div key={op.char_id} className="hero-title-row">
               <h1 className="hero-name">{op.code_name}</h1>
               <span className="hero-stars" style={{ color: rarityColor }}>
                 {'★'.repeat(op.rarity_num)}
@@ -635,11 +629,11 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
           <section className="panel-box">
             <h2>主线正式登场章节（严格口径：同剧本立绘与对话双命中，本体与异格共享）</h2>
             {op.story_appearances.length === 0 ? (
-              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
+              <p className="panel-muted-msg">
                 该角色尚未在主线正篇剧情中有正式立绘与台词登场记录。
               </p>
             ) : (
-              <div className="facet-chips" style={{ marginTop: 4 }}>
+              <div className="facet-chips facet-chips--tight">
                 {op.story_appearances.map((st) => (
                   <span className="mini-badge main-story" key={`${st.story_type}-${st.chapter_id}`}>
                     {st.chapter_name}（{st.stage_count} 场）
@@ -651,16 +645,16 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
           <section className="panel-box">
             <h2>全剧情登场目录（主线 / SideStory / 故事集 / 干员密录，点击直达阅读器）</h2>
-            {storyLoading && <p style={{ color: 'var(--text-secondary)' }}>正在载入全剧情登场记录…</p>}
+            {storyLoading && <p className="panel-muted-msg">正在载入全剧情登场记录…</p>}
             {!storyLoading && allStories && allStories.length === 0 && (
-              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>暂未在剧情库中检索到该角色的对话记录。</p>
+              <p className="panel-muted-msg">暂未在剧情库中检索到该角色的对话记录。</p>
             )}
             {!storyLoading && allStories && allStories.length > 0 && (
               <div className="stack-list">
                 {allStories.map((g) => (
                   <div className="item-block" key={g.group_id}>
                     <div className="item-head">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div className="item-title-row">
                         <span className={`tl-type-tag type-${g.entry_type === 'memory' ? 'mini' : g.entry_type}`}>
                           {STORY_TYPE_LABEL[g.entry_type] ?? g.entry_type}
                         </span>
@@ -699,11 +693,11 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
           <section className="panel-box">
             <h2>各语种配音演员</h2>
             {Object.keys(op.cv).length === 0 ? (
-              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>暂无配音数据。</p>
+              <p className="panel-muted-msg">暂无配音数据。</p>
             ) : (
               <dl className="kv-list">
                 {Object.entries(op.cv).map(([lang, names]) => (
-                  <div key={lang} style={{ display: 'contents' }}>
+                  <div key={lang} className="kv-row-contents">
                     <dt>{CV_LANG_LABEL[lang] ?? lang}</dt>
                     <dd>{names.join(' / ')}</dd>
                   </div>
@@ -714,7 +708,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
 
           <section className="panel-box">
             <h2>语音台词</h2>
-            {voiceLoading && <p style={{ color: 'var(--text-secondary)' }}>正在载入台词…</p>}
+            {voiceLoading && <p className="panel-muted-msg">正在载入台词…</p>}
             {!voiceLoading && voices && (
               <div className="stack-list">
                 {voices.map((v) => (
@@ -736,7 +730,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
           {op.skins.length === 0 ? (
             <section className="panel-box">
               <h2>时装资料</h2>
-              <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
+              <p className="panel-muted-msg">
                 该干员暂未实装换装皮肤，可在页面顶部立绘展台查看默认立绘。
               </p>
             </section>
@@ -827,7 +821,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
                 >
                   缩小 -
                 </button>
-                <span className="num" style={{ minWidth: 48, textAlign: 'center', fontSize: 13 }}>
+                <span className="num lightbox-zoom-readout">
                   {Math.round(lbZoom * 100)}%
                 </span>
                 <button
@@ -893,7 +887,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
             </div>
 
             {galleryItems.length > 1 && (
-              <div className="hero-illust-tabs" style={{ justifyContent: 'center' }}>
+              <div className="hero-illust-tabs hero-illust-tabs--center">
                 {galleryItems.map((item) => {
                   const isActive = item.portrait_id === activeGalleryItem?.portrait_id
                   return (

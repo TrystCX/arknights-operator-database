@@ -94,8 +94,8 @@ export function AcquisitionTreeFilter({ filter, onChange, catCounts, subCounts }
   return (
     <div className="facet-group">
       <div className="facet-group-head">
-        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>获取方式</span>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>点左区选大类 · 点「▾」调细分渠道</span>
+        <span className="facet-heading">获取方式</span>
+        <span className="facet-hint">点左区选大类 · 点「▾」调细分渠道</span>
       </div>
 
       <div className="acq-tree-grid">

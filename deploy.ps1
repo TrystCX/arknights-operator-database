@@ -18,10 +18,38 @@ param(
     [switch]$SkipBuild,
     [switch]$WithData,
     [switch]$WithIllusts,
-    [switch]$All
+    [switch]$All,
+    [switch]$Interactive
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($Interactive) {
+    Write-Host "========================================" -ForegroundColor Cyan
+    Write-Host "  明日方舟干员资料库 - 一键部署上线" -ForegroundColor Cyan
+    Write-Host "========================================" -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "  [1] 仅构建前端并同步代码与静态产物（默认，约 3-5 秒）"
+    Write-Host "  [2] 额外同步 SQLite 数据库与头像（-WithData）"
+    Write-Host "  [3] 额外增量同步本地立绘缓存（-WithIllusts）"
+    Write-Host "  [4] 完整部署：代码 + 前端 + 数据库 + 立绘（-All）"
+    Write-Host "  [0] 取消退出"
+    Write-Host ""
+    $choice = (Read-Host "请选择部署模式 [1/2/3/4/0，直接回车默认 1]").Trim()
+    if ([string]::IsNullOrEmpty($choice)) { $choice = "1" }
+    switch ($choice) {
+        "0" { Write-Host "已取消部署。" -ForegroundColor DarkGray; exit 0 }
+        "1" { }
+        "2" { $WithData = $true }
+        "3" { $WithIllusts = $true }
+        "4" { $All = $true }
+        default {
+            Write-Host "[错误] 无效选项: $choice" -ForegroundColor Red
+            exit 1
+        }
+    }
+    Write-Host ""
+}
 
 if ($All) {
     $WithData = $true

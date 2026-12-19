@@ -106,12 +106,12 @@ export function VoiceSearchPage() {
       )}
 
       {query && !error && (
-        <div style={{ marginBottom: 14, fontSize: 13, color: 'var(--text-secondary)' }}>
+        <div className="search-summary-line">
           {loading && items.length === 0 ? (
             '正在检索…'
           ) : (
             <>
-              命中 <strong className="num" style={{ color: 'var(--rl-ink)', fontSize: 16 }}>{total}</strong> 条语音
+              命中 <strong className="num search-summary-total">{total}</strong> 条语音
             </>
           )}
         </div>
@@ -138,7 +138,7 @@ export function VoiceSearchPage() {
                 {src ? (
                   <img src={src} alt={hit.code_name} width={48} height={48} loading="lazy" />
                 ) : (
-                  <div className="op-avatar-fallback" style={{ width: 48, height: 48, fontSize: 13 }}>
+                  <div className="op-avatar-fallback voice-avatar-fallback">
                     {hit.code_name.slice(0, 2)}
                   </div>
                 )}
@@ -160,7 +160,7 @@ export function VoiceSearchPage() {
       </div>
 
       {items.length < total && (
-        <div style={{ marginTop: 18, textAlign: 'center' }}>
+        <div className="list-load-more">
           <button type="button" className="btn-ghost" disabled={loading} onClick={loadMore}>
             {loading ? '正在加载…' : `加载更多（已显示 ${items.length} / ${total}）`}
           </button>

@@ -43,9 +43,9 @@ export function StoryAppearanceFilter({ filter, onChange, typeCounts, groupCount
   return (
     <div className="facet-group">
       <div className="facet-group-head">
-        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+        <span className="facet-heading">
           剧情登场
-          <span className="facet-hint" style={{ marginLeft: 8 }}>
+          <span className="facet-hint facet-hint--inline">
             含异格与剧情别称关联
           </span>
         </span>
@@ -110,7 +110,7 @@ export function StoryAppearanceFilter({ filter, onChange, typeCounts, groupCount
             />
             <div className="story-group-list">
               {visibleGroups.length === 0 ? (
-                <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>无匹配活动/章节</span>
+                <span className="story-group-empty">无匹配活动/章节</span>
               ) : (
                 visibleGroups.slice(0, query.trim() ? 60 : 30).map((g) => (
                   <TriStateChip

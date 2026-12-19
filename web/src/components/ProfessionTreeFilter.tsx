@@ -99,8 +99,8 @@ export function ProfessionTreeFilter({ filter, onChange, subsByProf, profCounts,
   return (
     <div className="facet-group">
       <div className="facet-group-head">
-        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>职业与分支</span>
-        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>点左区选全职业 · 点「▾」调具体分支</span>
+        <span className="facet-heading">职业与分支</span>
+        <span className="facet-hint">点左区选全职业 · 点「▾」调具体分支</span>
       </div>
 
       <div className="prof-split-grid">

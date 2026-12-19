@@ -14,6 +14,7 @@ export const OperatorCard = memo(function OperatorCard({
 }) {
   const src = avatarUrl(op.avatar_path)
   const rarityColor = `var(--rarity-${op.rarity_num})`
+  const rarityOnDark = `var(--rarity-on-dark-${op.rarity_num})`
   const isFreeOnly = op.acq_tier1 === '赠送（非抽取）'
 
   return (
@@ -37,22 +38,22 @@ export const OperatorCard = memo(function OperatorCard({
           <div className="op-avatar-fallback">{op.code_name.slice(0, 2)}</div>
         )}
         <span className="op-class-badge" title={`${op.profession} / ${op.sub_profession}`}>
-          <ClassIcon profession={op.profession} size={17} />
+          <ClassIcon profession={op.profession} size={14} />
           <span>{op.profession}</span>
         </span>
-        <span className="op-rarity-tag" style={{ color: rarityColor }}>
+        <span className="op-rarity-tag" style={{ color: rarityOnDark }}>
           ★{op.rarity_num}
         </span>
       </div>
       <div className="op-rarity-strip" style={{ background: rarityColor }} />
       <div className="op-card-body">
         <div className="op-name-row">
-          <span className="op-name">{op.code_name}</span>
+          <span className="op-name" title={op.code_name}>{op.code_name}</span>
           <span className="op-cost-pill num">
             {op.max_pot_dp_cost}费 · 阻{op.max_pot_block}
           </span>
         </div>
-        <span className="op-sub">{op.sub_profession}</span>
+        <span className="op-sub" title={op.sub_profession}>{op.sub_profession}</span>
         <div className="op-badges">
           {op.is_limited && <span className="mini-badge limited">限定</span>}
           {op.is_limited_companion && <span className="mini-badge companion">限定陪跑</span>}
@@ -76,6 +77,7 @@ export const CompactOperatorCard = memo(function CompactOperatorCard({
 }) {
   const src = avatarUrl(op.avatar_path)
   const rarityColor = `var(--rarity-${op.rarity_num})`
+  const rarityOnDark = `var(--rarity-on-dark-${op.rarity_num})`
 
   return (
     <Link
@@ -90,11 +92,11 @@ export const CompactOperatorCard = memo(function CompactOperatorCard({
         <div className="op-avatar-fallback">{op.code_name.slice(0, 2)}</div>
       )}
       <span className="op-compact-class">
-        <ClassIcon profession={op.profession} size={15} />
+        <ClassIcon profession={op.profession} size={13} />
       </span>
       <div className="op-compact-foot">
         <span className="op-compact-name">{op.code_name}</span>
-        <span className="op-compact-star" style={{ color: rarityColor }}>
+        <span className="op-compact-star" style={{ color: rarityOnDark }}>
           ★{op.rarity_num}
         </span>
       </div>

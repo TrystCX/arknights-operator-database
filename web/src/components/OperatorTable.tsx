@@ -54,7 +54,7 @@ export function OperatorTable({ ops }: { ops: OperatorLite[] }) {
                     </div>
                   </div>
                 </td>
-                <td className="num" style={{ color: `var(--rarity-${op.rarity_num})`, fontWeight: 700 }}>
+                <td className="num table-rarity-cell" style={{ color: `var(--rarity-${op.rarity_num})` }}>
                   ★{op.rarity_num}
                 </td>
                 <td>
@@ -72,17 +72,13 @@ export function OperatorTable({ ops }: { ops: OperatorLite[] }) {
                 <td className="num">{op.max_hp}</td>
                 <td className="num">{op.max_atk}</td>
                 <td className="num">{op.max_def}</td>
-                <td
-                  style={{
-                    color: op.exam_originium_arts_assimilation.includes('■') ? 'var(--warn)' : undefined,
-                  }}
-                >
+                <td className={op.exam_originium_arts_assimilation.includes('■') ? 'table-exam-encrypted' : undefined}>
                   {op.exam_originium_arts_assimilation}
                 </td>
-                <td style={{ color: op.main_story_appeared ? 'var(--accent)' : 'var(--text-muted)' }}>
+                <td className={op.main_story_appeared ? 'table-story-yes' : 'table-story-no'}>
                   {op.main_story_appeared ? '登场' : '—'}
                 </td>
-                <td className="num" style={{ color: 'var(--text-secondary)' }}>
+                <td className="num table-date-cell">
                   {op.cn_release_date ?? '—'}
                 </td>
               </tr>

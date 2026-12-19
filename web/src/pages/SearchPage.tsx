@@ -563,7 +563,10 @@ export function SearchPage() {
     if (cat === 'combat') {
       return (
         <>
-          {renderFacet('rarity', combatCountsByDim, { formatLabel: (v) => `${v}星` })}
+          <div className="filter-grid-2">
+            {renderFacet('rarity', combatCountsByDim, { formatLabel: (v) => `${v}星` })}
+            {renderFacet('position', combatCountsByDim)}
+          </div>
           <ProfessionTreeFilter
             filter={filter}
             onChange={updateFilter}
@@ -571,26 +574,27 @@ export function SearchPage() {
             profCounts={combatCountsByDim.profession ?? new Map()}
             subCounts={combatCountsByDim.sub ?? new Map()}
           />
-          {renderFacet('position', combatCountsByDim)}
-          {renderFacet('tag', combatCountsByDim)}
-          {renderFacet('block', combatCountsByDim, { formatLabel: (v) => `阻挡 ${v}` })}
-          <div className="facet-group">
-            <DualRangeSlider
-              label="满潜部署费用"
-              min={costBounds.min}
-              max={costBounds.max}
-              valueMin={curCostMin}
-              valueMax={curCostMax}
-              onChange={(lo, hi) =>
-                updateFilter({
-                  ...filter,
-                  costMin: lo > costBounds.min ? String(lo) : '',
-                  costMax: hi < costBounds.max ? String(hi) : '',
-                })
-              }
-              onReset={() => updateFilter({ ...filter, costMin: '', costMax: '' })}
-            />
+          <div className="filter-grid-2">
+            {renderFacet('block', combatCountsByDim, { formatLabel: (v) => `阻挡 ${v}` })}
+            <div className="facet-group">
+              <DualRangeSlider
+                label="满潜部署费用"
+                min={costBounds.min}
+                max={costBounds.max}
+                valueMin={curCostMin}
+                valueMax={curCostMax}
+                onChange={(lo, hi) =>
+                  updateFilter({
+                    ...filter,
+                    costMin: lo > costBounds.min ? String(lo) : '',
+                    costMax: hi < costBounds.max ? String(hi) : '',
+                  })
+                }
+                onReset={() => updateFilter({ ...filter, costMin: '', costMax: '' })}
+              />
+            </div>
           </div>
+          {renderFacet('tag', combatCountsByDim)}
           {renderFacet('damage', combatCountsByDim, { hint: '规则自动提取 · 持续校对中' })}
           {renderFacet('anti_air', combatCountsByDim, { hint: '规则自动提取 · 持续校对中' })}
         </>
@@ -600,20 +604,24 @@ export function SearchPage() {
       return (
         <>
           <ExamMatrixFilter filter={filter} onChange={updateFilter} countsByDim={examCountsByDim} />
-          {renderFacet('gender', archiveCountsByDim)}
-          {renderFacet('infected', archiveCountsByDim)}
-          {renderFacet('faction', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
-          {renderFacet('race', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
-          {renderFacet('birthplace', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+          <div className="filter-grid-2">
+            {renderFacet('gender', archiveCountsByDim)}
+            {renderFacet('infected', archiveCountsByDim)}
+          </div>
+          <div className="filter-fold-grid">
+            {renderFacet('faction', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+            {renderFacet('race', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+            {renderFacet('birthplace', archiveCountsByDim, { defaultOpen: false, compactFold: true })}
+          </div>
         </>
       )
     }
     return (
       <>
         <div className="facet-group">
-          <div className="facet-group-head" style={{ marginBottom: 10 }}>
-            <span style={{ fontSize: 15, fontWeight: 600 }}>国服实装编年史</span>
-            <div style={{ display: 'flex', gap: 6 }}>
+          <div className="facet-group-head facet-group-head--spaced">
+            <span className="facet-heading">国服实装编年史</span>
+            <div className="facet-head-actions">
               {(filter.dateFrom || filter.dateTo) && (
                 <button
                   type="button"
@@ -680,10 +688,10 @@ export function SearchPage() {
 
         <div className="facet-group">
           <div className="facet-group-head">
-            <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
+            <span className="facet-heading">
               特殊标记
             </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="facet-head-actions">
               <button
                 type="button"
                 className="sub-drawer-close"
@@ -808,11 +816,12 @@ export function SearchPage() {
         <div className="toolbar">
           <button
             type="button"
-            className="desktop-collapse-btn"
+            className={`desktop-collapse-btn${sidebarCollapsed ? ' is-active' : ''}`}
+            aria-pressed={sidebarCollapsed}
             onClick={() => setSidebarCollapsed((v) => !v)}
-            title={sidebarCollapsed ? '展开左侧筛选栏' : '收起筛选栏以便全屏浏览列表或宽表格'}
+            title={sidebarCollapsed ? '展开左侧筛选台（70:30 双栏模式）' : '收起左侧筛选台，全屏浏览干员结果或宽表格'}
           >
-            {sidebarCollapsed ? '展开筛选栏' : '收起筛选栏'}
+            {sidebarCollapsed ? '展开筛选台' : '全屏看结果'}
           </button>
 
           <div className="search-box">
@@ -902,7 +911,7 @@ export function SearchPage() {
             {ops ? (
               <>
                 <strong>{filtered.length}</strong> 条战斗记录（去重{' '}
-                <span className="num" style={{ color: 'var(--text-primary)' }}>
+                <span className="num result-count-unique">
                   {uniqueCount}
                 </span>{' '}
                 名干员）
@@ -998,7 +1007,7 @@ export function SearchPage() {
 
         {ops && filtered.length === 0 && (
           <div className="empty-box">
-            <p style={{ marginTop: 0 }}>
+            <p className="empty-box-msg">
               <span className="mono">[SYS_EMPTY]</span> 当前筛选向量无匹配干员档案。
             </p>
             <button type="button" className="btn-accent" onClick={() => updateFilter(emptyFilter())}>
@@ -1043,11 +1052,11 @@ export function SearchPage() {
         <div className="mobile-cat-sheet" role="dialog" aria-modal="true" aria-label={`${CATEGORY_META[mobileActiveCat].title}专项筛选`}>
           <div className="mobile-cat-sheet-head">
             <div>
-              <div className="rhine-kicker mono rhine-auth-reveal">HR // VECTOR CHANNEL</div>
+              <div className="rhine-kicker mono">HR // VECTOR CHANNEL</div>
               <strong className="sidebar-title">{CATEGORY_META[mobileActiveCat].title}</strong>
               <p className="mobile-cat-sheet-hint">点按包含/取消，长按 0.5 秒排除/取消</p>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="facet-head-actions">
               <button
                 type="button"
                 className="btn-ghost"

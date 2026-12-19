@@ -1,22 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export type RhineTheme = 'corporate' | 'lone-trail' | 'dorothy'
+export type RhineTheme = 'corporate'
 export type RhineMode = 'light' | 'dark'
 
-const THEME_KEY = 'rl_theme'
 const MODE_KEY = 'rl_mode'
-
-function readInitialTheme(): RhineTheme {
-  const fromDom = document.documentElement.dataset.rhineTheme
-  if (fromDom === 'corporate' || fromDom === 'lone-trail' || fromDom === 'dorothy') return fromDom
-  try {
-    const saved = localStorage.getItem(THEME_KEY)
-    if (saved === 'corporate' || saved === 'lone-trail' || saved === 'dorothy') return saved
-  } catch {
-    /* ignore storage errors */
-  }
-  return 'corporate'
-}
+const LEGACY_THEME_KEY = 'rl_theme'
 
 function readInitialMode(): RhineMode {
   const fromDom = document.documentElement.dataset.rhineMode
@@ -31,30 +19,22 @@ function readInitialMode(): RhineMode {
 }
 
 export function useRhineTheme() {
-  const [theme, setThemeState] = useState<RhineTheme>(readInitialTheme)
   const [mode, setModeState] = useState<RhineMode>(readInitialMode)
-
-  useEffect(() => {
-    document.documentElement.dataset.rhineTheme = theme
-    try {
-      localStorage.setItem(THEME_KEY, theme)
-    } catch {
-      /* ignore */
-    }
-  }, [theme])
+  const theme: RhineTheme = 'corporate'
 
   useEffect(() => {
     document.documentElement.dataset.rhineMode = mode
+    document.documentElement.dataset.rhineTheme = theme
     try {
       localStorage.setItem(MODE_KEY, mode)
+      localStorage.removeItem(LEGACY_THEME_KEY)
     } catch {
       /* ignore */
     }
-  }, [mode])
+  }, [mode, theme])
 
-  const setTheme = useCallback((next: RhineTheme) => setThemeState(next), [])
   const setMode = useCallback((next: RhineMode) => setModeState(next), [])
   const toggleMode = useCallback(() => setModeState((m) => (m === 'light' ? 'dark' : 'light')), [])
 
-  return { theme, mode, setTheme, setMode, toggleMode }
+  return { mode, theme, setMode, toggleMode }
 }

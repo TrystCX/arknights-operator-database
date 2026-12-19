@@ -165,7 +165,7 @@ export function StorySearchPage() {
       </header>
 
       <div className="story-controls-bar">
-        <div className="voices-search-row" style={{ marginBottom: 12 }}>
+        <div className="voices-search-row voices-search-row--compact">
           <input
             type="search"
             className="search-input"
@@ -213,12 +213,12 @@ export function StorySearchPage() {
       {/* 有关键词：展示带前后上下文对话的检索命中卡片 */}
       {query && !error && (
         <>
-          <div style={{ margin: '14px 0', fontSize: 14, color: 'var(--text-secondary)' }}>
+          <div className="search-summary-line">
             {loading && hits.length === 0 ? (
               '正在全剧情库中检索…'
             ) : (
               <>
-                命中 <strong className="num" style={{ color: 'var(--rl-ink)', fontSize: 18 }}>{total}</strong> 处剧情片段
+                命中 <strong className="num search-summary-total">{total}</strong> 处剧情片段
               </>
             )}
           </div>
@@ -284,7 +284,7 @@ export function StorySearchPage() {
           </div>
 
           {hits.length < total && (
-            <div style={{ marginTop: 20, textAlign: 'center' }}>
+            <div className="list-load-more">
               <button type="button" className="btn-ghost" disabled={loading} onClick={loadMore}>
                 {loading ? '正在加载…' : `加载更多（已显示 ${hits.length} / ${total}）`}
               </button>
@@ -295,7 +295,7 @@ export function StorySearchPage() {
 
       {/* 无关键词：展示按章节/活动组织的剧情目录浏览器 */}
       {!query && (
-        <section style={{ marginTop: 20 }}>
+        <section className="story-dir-section">
           <div className="story-dir-head">
             <h2>按章节与活动直接阅读</h2>
             <input
