@@ -10,6 +10,7 @@ import type {
   TimelineEvent,
   VoiceHit,
   VoiceLine,
+  VoiceTitleFacet,
 } from './types'
 
 interface GetOptions {
@@ -42,11 +43,21 @@ export const api = {
   operator: (id: string) => get<OperatorDetail>(`/api/operators/${encodeURIComponent(id)}`),
   voices: (id: string) => get<VoiceLine[]>(`/api/operators/${encodeURIComponent(id)}/voices`),
   operatorStories: (id: string) => get<OperatorStoryGroup[]>(`/api/operators/${encodeURIComponent(id)}/stories`),
-  searchVoices: (q: string, offset: number, signal?: AbortSignal) =>
-    get<{ total: number; items: VoiceHit[] }>(
-      `/api/search/voices?q=${encodeURIComponent(q)}&limit=30&offset=${offset}`,
-      signal,
-    ),
+  voiceTitles: (signal?: AbortSignal) => get<VoiceTitleFacet[]>('/api/voices/titles', signal),
+  searchVoices: (
+    opts: { q?: string; voiceTitles?: string[]; charId?: string; offset?: number; limit?: number },
+    signal?: AbortSignal,
+  ) => {
+    const p = new URLSearchParams()
+    if (opts.q && opts.q.trim()) p.set('q', opts.q.trim())
+    for (const vt of opts.voiceTitles ?? []) {
+      if (vt && vt.trim()) p.append('voice_title', vt.trim())
+    }
+    if (opts.charId) p.set('char_id', opts.charId)
+    p.set('limit', String(opts.limit ?? 30))
+    p.set('offset', String(opts.offset ?? 0))
+    return get<{ total: number; items: VoiceHit[] }>(`/api/search/voices?${p.toString()}`, signal)
+  },
   storyGroups: (entryType?: string, q?: string) => {
     const p = new URLSearchParams()
     if (entryType) p.set('entry_type', entryType)

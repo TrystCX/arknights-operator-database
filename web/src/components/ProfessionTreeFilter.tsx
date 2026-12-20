@@ -9,6 +9,7 @@ import {
   type FilterState,
 } from '../state/filters'
 import { ClassIcon } from './ClassIcon'
+import { RhineCollapse } from './RhineMotion'
 import { TriStateChip } from './TriStateChip'
 
 const PROF_ORDER = ['先锋', '近卫', '重装', '狙击', '术师', '医疗', '辅助', '特种']
@@ -150,33 +151,35 @@ export function ProfessionTreeFilter({ filter, onChange, subsByProf, profCounts,
         })}
       </div>
 
-      {activeProf && (
-        <div className="sub-drawer">
-          <div className="sub-drawer-head">
-            <span className="sub-drawer-title">
-              {activeProf}分支（{activeSubs.length}）
-              {activeProfExcluded && <em className="sub-locked-tip"> · 主职业已禁止，分支已失效</em>}
-              {activeProfIncludedAll && <em className="sub-all-tip"> · 当前全选，点选分支可缩窄，右键可剔除</em>}
-            </span>
-            <button type="button" className="sub-drawer-close" onClick={() => setActiveProf(null)}>
-              收起
-            </button>
+      <RhineCollapse open={Boolean(activeProf)} contentKey={activeProf ?? 'none'}>
+        {activeProf && (
+          <div className="sub-drawer">
+            <div className="sub-drawer-head">
+              <span className="sub-drawer-title">
+                {activeProf}分支（{activeSubs.length}）
+                {activeProfExcluded && <em className="sub-locked-tip"> · 主职业已禁止，分支已失效</em>}
+                {activeProfIncludedAll && <em className="sub-all-tip"> · 当前全选，点选分支可缩窄，右键可剔除</em>}
+              </span>
+              <button type="button" className="sub-drawer-close" onClick={() => setActiveProf(null)}>
+                收起
+              </button>
+            </div>
+            <div className="facet-chips">
+              {activeSubs.map((sub) => (
+                <TriStateChip
+                  key={sub}
+                  label={sub}
+                  count={subCounts.get(sub) ?? 0}
+                  state={filter.chips.sub?.[sub]}
+                  disabled={activeProfExcluded}
+                  onInclude={() => onChange(leftClickSub(filter, activeProf, sub, activeSubs))}
+                  onExclude={() => onChange(rightClickSub(filter, activeProf, sub))}
+                />
+              ))}
+            </div>
           </div>
-          <div className="facet-chips">
-            {activeSubs.map((sub) => (
-              <TriStateChip
-                key={sub}
-                label={sub}
-                count={subCounts.get(sub) ?? 0}
-                state={filter.chips.sub?.[sub]}
-                disabled={activeProfExcluded}
-                onInclude={() => onChange(leftClickSub(filter, activeProf, sub, activeSubs))}
-                onExclude={() => onChange(rightClickSub(filter, activeProf, sub))}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </RhineCollapse>
     </div>
   )
 }

@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { getMetaCached, loadFacetsSWR, loadOperatorsSWR, loadTimelineLazy } from '../api/cache'
 import type { Facets, FacetValue, Meta, OperatorLite, TimelineEvent } from '../api/types'
 import { AcquisitionTreeFilter } from '../components/AcquisitionTreeFilter'
@@ -9,19 +9,22 @@ import { FacetGroup } from '../components/FacetGroup'
 import { CompactOperatorCard, OperatorCard } from '../components/OperatorCard'
 import { OperatorTable } from '../components/OperatorTable'
 import { ProfessionTreeFilter } from '../components/ProfessionTreeFilter'
+import { RhineCollapse, RollingNumber } from '../components/RhineMotion'
 import { StoryAppearanceFilter } from '../components/StoryAppearanceFilter'
 import { TriStateChip } from '../components/TriStateChip'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useSlidingIndicator } from '../hooks/useSlidingIndicator'
 import {
   DIM_BY_KEY,
   SORTS,
   activeCount,
+  compileFilter,
+  computeFacetCountsBatch,
   emptyFilter,
-  facetCounts,
   fromSearchParams,
   loadLastSearch,
-  matches,
+  matchesCompiled,
   removeChip,
   saveLastSearch,
   sortOps,
@@ -204,15 +207,22 @@ function FilterCategory({
         <span className="filter-category-caret">{open ? '▾' : '▸'}</span>
         <span className="filter-category-title">{title}</span>
         <span className="filter-category-meta">{subtitle}</span>
-        {activeCnt > 0 && <span className="filter-category-badge num">已选 {activeCnt}</span>}
+        {activeCnt > 0 && (
+          <span className="filter-category-badge num">
+            已选 <RollingNumber value={activeCnt} />
+          </span>
+        )}
       </button>
-      {open && <div className="filter-category-body">{children}</div>}
+      <RhineCollapse open={open}>
+        <div className="filter-category-body">{children}</div>
+      </RhineCollapse>
     </section>
   )
 }
 
 export function SearchPage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [ops, setOps] = useState<OperatorLite[] | null>(null)
   const [facets, setFacets] = useState<Facets | null>(null)
@@ -228,8 +238,31 @@ export function SearchPage() {
   const [limSeriesManualOpen, setLimSeriesManualOpen] = useState(false)
 
   const filter = useMemo(() => fromSearchParams(searchParams), [searchParams])
+  const [searchInput, setSearchInput] = useState(filter.q)
+  const filterRef = useRef(filter)
+  filterRef.current = filter
+  const locationRef = useRef(location)
+  locationRef.current = location
+  const viewSwitchRef = useRef<HTMLDivElement | null>(null)
+  const viewIndicatorStyle = useSlidingIndicator(viewSwitchRef, filter.view)
+
+  // 稳定回调保持 OperatorCard React.memo 命中率，不随每次 URL 筛选更新全量重渲染卡片
+  const openOperatorModal = useCallback(
+    (charId: string) => {
+      navigate(`/operator/${encodeURIComponent(charId)}`, {
+        state: { backgroundLocation: locationRef.current },
+      })
+    },
+    [navigate],
+  )
+
   useDocumentTitle(filter.q ? `搜索「${filter.q}」· 干员检索台` : '干员检索台')
   useBodyScrollLock(mobileActiveCat !== null)
+
+  // 外部重置或前进/后退时同步输入框文本
+  useEffect(() => {
+    setSearchInput(filter.q)
+  }, [filter.q])
 
   const [catOpen, setCatOpen] = useState<Record<CategoryKey, boolean>>({
     combat: true,
@@ -268,11 +301,25 @@ export function SearchPage() {
     }
   }, [filter.chips, filter.dateFrom, filter.dateTo])
 
-  const updateFilter = (next: FilterState) => {
-    const nextParams = toSearchParams(next)
-    saveLastSearch(nextParams)
-    setSearchParams(nextParams, { replace: true })
-  }
+  const updateFilter = useCallback(
+    (next: FilterState) => {
+      const nextParams = toSearchParams(next)
+      saveLastSearch(nextParams)
+      setSearchParams(nextParams, { replace: true })
+    },
+    [setSearchParams],
+  )
+
+  // 搜索词 150ms 防抖写入 URL 与筛选状态，避免连续输入逐键全量重算和频繁 history.replaceState
+  useEffect(() => {
+    if (searchInput === filter.q) return
+    const timer = window.setTimeout(() => {
+      if (filterRef.current.q !== searchInput) {
+        updateFilter({ ...filterRef.current, q: searchInput })
+      }
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [searchInput, filter.q, updateFilter])
 
   useEffect(() => {
     let alive = true
@@ -371,13 +418,15 @@ export function SearchPage() {
 
   const timelineByDate = useMemo(() => new Map(timeline.map((e) => [e.release_date, e])), [timeline])
 
+  const compiledFilter = useMemo(() => compileFilter(filter, subToProf), [filter, subToProf])
+
   const filtered = useMemo(() => {
     if (!ops) return []
     return sortOps(
-      ops.filter((op) => matches(op, filter, subToProf)),
+      ops.filter((op) => matchesCompiled(op, compiledFilter)),
       filter.sort,
     )
-  }, [ops, filter, subToProf])
+  }, [ops, compiledFilter, filter.sort])
 
   // 443 条干员分批渐进渲染（避免高频切换筛选时一次性挂载全部节点）
   const batchSize = filter.view === 'compact' ? 72 : filter.view === 'table' ? 50 : 48
@@ -458,38 +507,24 @@ export function SearchPage() {
   const archiveVisible = catOpen.archive || mobileActiveCat === 'archive'
   const collectionVisible = catOpen.collection || mobileActiveCat === 'collection'
 
-  const combatCountsByDim = useMemo(() => {
-    const out: Record<string, Map<string, number>> = {}
-    if (!combatVisible) return out
+  // 单次遍历计算所有已展开大类的维度动态计数（替代 29 次全量重扫）
+  const visibleCountsByDim = useMemo(() => {
+    const activeKeys: string[] = []
+    if (combatVisible) activeKeys.push(...COMBAT_DIMS)
+    if (archiveVisible) activeKeys.push(...ARCHIVE_DIMS)
+    if (collectionVisible) activeKeys.push(...COLLECTION_DIMS)
+    if (activeKeys.length === 0) return {} as Record<string, Map<string, number>>
     if (!ops) {
-      for (const k of COMBAT_DIMS) out[k] = coldFacetsData.countsMap[k] ?? new Map()
+      const out: Record<string, Map<string, number>> = {}
+      for (const k of activeKeys) out[k] = coldFacetsData.countsMap[k] ?? new Map()
       return out
     }
-    for (const k of COMBAT_DIMS) out[k] = facetCounts(ops, filter, k, subToProf)
-    return out
-  }, [combatVisible, ops, filter, subToProf, coldFacetsData])
+    return computeFacetCountsBatch(ops, compiledFilter, activeKeys)
+  }, [combatVisible, archiveVisible, collectionVisible, ops, compiledFilter, coldFacetsData])
 
-  const archiveCountsByDim = useMemo(() => {
-    const out: Record<string, Map<string, number>> = {}
-    if (!archiveVisible) return out
-    if (!ops) {
-      for (const k of ARCHIVE_DIMS) out[k] = coldFacetsData.countsMap[k] ?? new Map()
-      return out
-    }
-    for (const k of ARCHIVE_DIMS) out[k] = facetCounts(ops, filter, k, subToProf)
-    return out
-  }, [archiveVisible, ops, filter, subToProf, coldFacetsData])
-
-  const collectionCountsByDim = useMemo(() => {
-    const out: Record<string, Map<string, number>> = {}
-    if (!collectionVisible) return out
-    if (!ops) {
-      for (const k of COLLECTION_DIMS) out[k] = coldFacetsData.countsMap[k] ?? new Map()
-      return out
-    }
-    for (const k of COLLECTION_DIMS) out[k] = facetCounts(ops, filter, k, subToProf)
-    return out
-  }, [collectionVisible, ops, filter, subToProf, coldFacetsData])
+  const combatCountsByDim = visibleCountsByDim
+  const archiveCountsByDim = visibleCountsByDim
+  const collectionCountsByDim = visibleCountsByDim
 
   const renderFacet = (
     key: string,
@@ -830,15 +865,18 @@ export function SearchPage() {
               className="search-input"
               placeholder="输入代号、英文名或剧情真名/别称（如 恩希欧迪斯）搜索…"
               aria-label="搜索干员代号或剧情别称"
-              value={filter.q}
-              onChange={(e) => updateFilter({ ...filter, q: e.target.value })}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
             />
-            {filter.q && (
+            {searchInput && (
               <button
                 type="button"
                 className="search-clear"
                 aria-label="清空搜索词"
-                onClick={() => updateFilter({ ...filter, q: '' })}
+                onClick={() => {
+                  setSearchInput('')
+                  if (filter.q) updateFilter({ ...filter, q: '' })
+                }}
               >
                 ×
               </button>
@@ -859,31 +897,28 @@ export function SearchPage() {
               ))}
             </select>
 
-            <div className="view-switch" role="group" aria-label="视图切换">
-              <button
-                type="button"
-                className={`view-btn${filter.view === 'grid' ? ' active' : ''}`}
-                aria-pressed={filter.view === 'grid'}
-                onClick={() => updateFilter({ ...filter, view: 'grid' })}
-              >
-                卡片
-              </button>
-              <button
-                type="button"
-                className={`view-btn${filter.view === 'compact' ? ' active' : ''}`}
-                aria-pressed={filter.view === 'compact'}
-                onClick={() => updateFilter({ ...filter, view: 'compact' })}
-              >
-                头像墙
-              </button>
-              <button
-                type="button"
-                className={`view-btn${filter.view === 'table' ? ' active' : ''}`}
-                aria-pressed={filter.view === 'table'}
-                onClick={() => updateFilter({ ...filter, view: 'table' })}
-              >
-                表格
-              </button>
+            <div ref={viewSwitchRef} className="view-switch" role="group" aria-label="视图切换">
+              <span className="view-btn-bg" style={viewIndicatorStyle} aria-hidden="true" />
+              {(
+                [
+                  { key: 'grid', label: '卡片' },
+                  { key: 'compact', label: '头像墙' },
+                  { key: 'table', label: '表格' },
+                ] as const
+              ).map((v) => {
+                const isActive = filter.view === v.key
+                return (
+                  <button
+                    key={v.key}
+                    type="button"
+                    className={`view-btn${isActive ? ' active' : ''}`}
+                    aria-pressed={isActive}
+                    onClick={() => updateFilter({ ...filter, view: v.key })}
+                  >
+                    <span className="view-btn-label">{v.label}</span>
+                  </button>
+                )
+              })}
             </div>
           </div>
         </div>
@@ -910,9 +945,12 @@ export function SearchPage() {
           <div className="result-count">
             {ops ? (
               <>
-                <strong>{filtered.length}</strong> 条战斗记录（去重{' '}
+                <strong>
+                  <RollingNumber value={filtered.length} />
+                </strong>{' '}
+                条战斗记录（去重{' '}
                 <span className="num result-count-unique">
-                  {uniqueCount}
+                  <RollingNumber value={uniqueCount} />
                 </span>{' '}
                 名干员）
               </>
@@ -1021,13 +1059,13 @@ export function SearchPage() {
             {filter.view === 'grid' ? (
               <div className="op-grid">
                 {visibleOps.map((op) => (
-                  <OperatorCard key={op.char_id} op={op} backgroundLocation={location} />
+                  <OperatorCard key={op.char_id} op={op} onOpenModal={openOperatorModal} />
                 ))}
               </div>
             ) : filter.view === 'compact' ? (
               <div className="op-grid-compact">
                 {visibleOps.map((op) => (
-                  <CompactOperatorCard key={op.char_id} op={op} backgroundLocation={location} />
+                  <CompactOperatorCard key={op.char_id} op={op} onOpenModal={openOperatorModal} />
                 ))}
               </div>
             ) : (
@@ -1049,7 +1087,13 @@ export function SearchPage() {
       </main>
 
       {mobileActiveCat && (
-        <div className="mobile-cat-sheet" role="dialog" aria-modal="true" aria-label={`${CATEGORY_META[mobileActiveCat].title}专项筛选`}>
+        <div
+          key={mobileActiveCat}
+          className="mobile-cat-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${CATEGORY_META[mobileActiveCat].title}专项筛选`}
+        >
           <div className="mobile-cat-sheet-head">
             <div>
               <div className="rhine-kicker mono">HR // VECTOR CHANNEL</div>
@@ -1076,7 +1120,7 @@ export function SearchPage() {
         </div>
       )}
 
-      {timelineOpen && (
+      {(timelineOpen || timelineLoaded || timelineLoading) && (
         <Suspense fallback={null}>
           <TimelineModal
             open={timelineOpen}

@@ -1,8 +1,66 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, avatarUrl } from '../api/client'
-import type { VoiceHit } from '../api/types'
+import type { VoiceHit, VoiceTitleFacet } from '../api/types'
+import { RhineCollapse } from '../components/RhineMotion'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+
+const VOICE_GROUPS: { label: string; titles: string[] }[] = [
+  {
+    label: '节日与纪念',
+    titles: ['新年祝福', '生日', '周年庆典'],
+  },
+  {
+    label: '日常与信赖',
+    titles: [
+      '干员报到',
+      '问候',
+      '交谈1',
+      '交谈2',
+      '交谈3',
+      '晋升后交谈1',
+      '晋升后交谈2',
+      '信赖提升后交谈1',
+      '信赖提升后交谈2',
+      '信赖提升后交谈3',
+      '戳一下',
+      '信赖触摸',
+      '闲置',
+      '标题',
+    ],
+  },
+  {
+    label: '基建与养成',
+    titles: ['进驻设施', '任命助理', '观看作战记录', '精英化晋升1', '精英化晋升2'],
+  },
+  {
+    label: '编队与部署',
+    titles: ['编入队伍', '任命队长', '选中干员1', '选中干员2', '部署1', '部署2'],
+  },
+  {
+    label: '作战与结算',
+    titles: [
+      '行动开始',
+      '作战中1',
+      '作战中2',
+      '作战中3',
+      '作战中4',
+      '作战中',
+      '3星结束行动',
+      '非3星结束行动',
+      '行动失败',
+      '完成高难行动',
+    ],
+  },
+]
+
+const GROUPED_TITLE_SET = new Set(VOICE_GROUPS.flatMap((g) => g.titles))
+
+function parseTitlesFromParams(params: URLSearchParams): string[] {
+  const raw = params.get('voice_title') ?? ''
+  if (!raw) return []
+  return [...new Set(raw.split(',').map((s) => s.trim()).filter(Boolean))]
+}
 
 /** 将后端返回的 \u0001...\u0002 高亮标记渲染为安全 React 节点 */
 function HighlightText({ text }: { text: string }) {
@@ -20,31 +78,108 @@ function HighlightText({ text }: { text: string }) {
   )
 }
 
+function VoiceHitCard({ hit }: { hit: VoiceHit }) {
+  const [variantsOpen, setVariantsOpen] = useState(false)
+  const src = avatarUrl(hit.avatar_path)
+  const variants = hit.variants ?? []
+
+  return (
+    <article className="voice-hit-card">
+      <Link to={`/operator/${encodeURIComponent(hit.char_id)}`}>
+        {src ? (
+          <img src={src} alt={hit.code_name} width={48} height={48} loading="lazy" />
+        ) : (
+          <div className="op-avatar-fallback voice-avatar-fallback">{hit.code_name.slice(0, 2)}</div>
+        )}
+      </Link>
+      <div>
+        <div className="voice-hit-head">
+          <Link to={`/operator/${encodeURIComponent(hit.char_id)}`} className="voice-hit-op">
+            {hit.code_name}
+          </Link>
+          <span className="voice-hit-title">{hit.voice_title}</span>
+          {variants.length > 0 && (
+            <button
+              type="button"
+              className="voice-variant-toggle"
+              aria-expanded={variantsOpen}
+              onClick={() => setVariantsOpen((v) => !v)}
+            >
+              {variantsOpen ? '收起变体' : `另有 ${variants.length} 条方言/时装语音 ${'▸'}`}
+            </button>
+          )}
+        </div>
+        <p className="voice-hit-text">
+          <HighlightText text={hit.text} />
+        </p>
+        <RhineCollapse open={variantsOpen}>
+          <div className="voice-variants-list">
+            {variants.map((v, idx) => (
+              <p className="voice-hit-text voice-variant-item" key={idx}>
+                <span className="voice-variant-tag mono">ALT {idx + 1}</span>
+                <HighlightText text={v.text} />
+              </p>
+            ))}
+          </div>
+        </RhineCollapse>
+      </div>
+    </article>
+  )
+}
+
 export function VoiceSearchPage() {
   const [params, setParams] = useSearchParams()
   const initialQ = params.get('q') ?? ''
+  const initialTitles = parseTitlesFromParams(params)
+
   const [input, setInput] = useState(initialQ)
   const [query, setQuery] = useState(initialQ)
+  const [selectedTitles, setSelectedTitles] = useState<string[]>(initialTitles)
+  const [filterOpen, setFilterOpen] = useState(initialTitles.length > 0)
+
+  const [titleFacets, setTitleFacets] = useState<VoiceTitleFacet[]>([])
   const [items, setItems] = useState<VoiceHit[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useDocumentTitle(query ? `语音「${query}」· 语音全文检索` : '语音全文检索')
+  const hasActiveFilter = Boolean(query) || selectedTitles.length > 0
 
-  // 300ms 防抖同步查询词与 URL
+  useDocumentTitle(
+    query
+      ? `语音「${query}」· 语音全文检索`
+      : selectedTitles.length > 0
+        ? `语音类型（${selectedTitles.join(' / ')}）· 语音全文检索`
+        : '语音全文检索',
+  )
+
+  // 加载全量语音类型分面
+  useEffect(() => {
+    const ac = new AbortController()
+    api
+      .voiceTitles(ac.signal)
+      .then((list) => setTitleFacets(list))
+      .catch(() => {
+        /* 静默降级，仍可输入常见类型名称 */
+      })
+    return () => ac.abort()
+  }, [])
+
+  // 300ms 防抖同步查询词与语音类型到 URL
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const trimmed = input.trim()
       setQuery(trimmed)
-      if (trimmed) setParams({ q: trimmed }, { replace: true })
-      else setParams({}, { replace: true })
+      const next: Record<string, string> = {}
+      if (trimmed) next.q = trimmed
+      if (selectedTitles.length > 0) next.voice_title = selectedTitles.join(',')
+      setParams(next, { replace: true })
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [input, setParams])
+  }, [input, selectedTitles, setParams])
 
   useEffect(() => {
-    if (!query) {
+    if (!query && selectedTitles.length === 0) {
       setItems([])
       setTotal(0)
       setError(null)
@@ -54,7 +189,7 @@ export function VoiceSearchPage() {
     setLoading(true)
     setError(null)
     api
-      .searchVoices(query, 0, ac.signal)
+      .searchVoices({ q: query, voiceTitles: selectedTitles, offset: 0 }, ac.signal)
       .then((res) => {
         setItems(res.items)
         setTotal(res.total)
@@ -65,13 +200,42 @@ export function VoiceSearchPage() {
       })
       .finally(() => setLoading(false))
     return () => ac.abort()
-  }, [query])
+  }, [query, selectedTitles])
+
+  const facetMap = useMemo(() => {
+    const m = new Map<string, VoiceTitleFacet>()
+    for (const f of titleFacets) m.set(f.voice_title, f)
+    return m
+  }, [titleFacets])
+
+  const renderedGroups = useMemo(() => {
+    const groups = VOICE_GROUPS.map((g) => ({
+      label: g.label,
+      entries: g.titles
+        .map((t) => facetMap.get(t) ?? { voice_title: t, operator_count: 0, line_count: 0 })
+        .filter((x) => x.operator_count > 0 || selectedTitles.includes(x.voice_title)),
+    })).filter((g) => g.entries.length > 0)
+
+    const extra = titleFacets.filter((f) => !GROUPED_TITLE_SET.has(f.voice_title))
+    if (extra.length > 0) {
+      groups.push({ label: '其他类型', entries: extra })
+    }
+    return groups
+  }, [facetMap, titleFacets, selectedTitles])
+
+  const toggleTitle = (title: string) => {
+    setSelectedTitles((prev) =>
+      prev.includes(title) ? prev.filter((t) => t !== title) : [...prev, title],
+    )
+  }
+
+  const clearTitles = () => setSelectedTitles([])
 
   const loadMore = () => {
     if (loading || items.length >= total) return
     setLoading(true)
     api
-      .searchVoices(query, items.length)
+      .searchVoices({ q: query, voiceTitles: selectedTitles, offset: items.length })
       .then((res) => {
         setItems((prev) => [...prev, ...res.items])
         setTotal(res.total)
@@ -85,19 +249,72 @@ export function VoiceSearchPage() {
         <div className="rhine-kicker mono">SCIEN // AUDIO TELEMETRY</div>
         <h1>全干员语音全文检索</h1>
         <div className="rl-callout-rule" aria-hidden="true" />
-        <p>直连本地 SQLite FTS5 全文索引，跨全部 443 条干员记录毫秒级检索干员语音原句。</p>
+        <p>直连本地 SQLite FTS5 全文索引，跨全部 443 条干员记录检索语音原句并支持按语音类型筛选。</p>
       </header>
 
       <div className="voices-search-row">
         <input
           type="search"
           className="search-input"
-          placeholder="输入语音关键词，例如「罗德岛」「源石」「博士」「回家」…"
+          placeholder="输入语音关键词（可选，如「罗德岛」「源石」「博士」），或展开下方语音类型筛选…"
           aria-label="语音关键词"
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
       </div>
+
+      {/* 默认收折的语音类型筛选面板 */}
+      <section className={`voice-type-drawer${filterOpen ? ' is-open' : ''}${selectedTitles.length > 0 ? ' has-active' : ''}`}>
+        <div className="voice-type-head">
+          <button
+            type="button"
+            className="voice-type-trigger"
+            aria-expanded={filterOpen}
+            onClick={() => setFilterOpen((v) => !v)}
+          >
+            <span className="facet-caret">{filterOpen ? '▾' : '▸'}</span>
+            <span className="voice-type-title">按语音类型筛选</span>
+            <span className="facet-hint">如新年祝福、生日、周年庆典</span>
+            {selectedTitles.length > 0 && (
+              <span className="filter-category-badge num">已选 {selectedTitles.length}</span>
+            )}
+          </button>
+          {selectedTitles.length > 0 && (
+            <button type="button" className="voice-type-clear" onClick={clearTitles}>
+              清空类型
+            </button>
+          )}
+        </div>
+
+        <RhineCollapse open={filterOpen}>
+          <div className="voice-type-body">
+            {renderedGroups.map((grp) => (
+              <div className="voice-type-group" key={grp.label}>
+                <div className="voice-type-group-label">{grp.label}</div>
+                <div className="voice-type-chips">
+                  {grp.entries.map((entry) => {
+                    const active = selectedTitles.includes(entry.voice_title)
+                    return (
+                      <button
+                        key={entry.voice_title}
+                        type="button"
+                        aria-pressed={active}
+                        className={`voice-type-chip${active ? ' is-selected' : ''}`}
+                        onClick={() => toggleTitle(entry.voice_title)}
+                      >
+                        <span>{entry.voice_title}</span>
+                        {entry.operator_count > 0 && (
+                          <span className="chip-count num">{entry.operator_count}</span>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </RhineCollapse>
+      </section>
 
       {error && (
         <div className="error-box" role="alert">
@@ -105,58 +322,34 @@ export function VoiceSearchPage() {
         </div>
       )}
 
-      {query && !error && (
+      {hasActiveFilter && !error && (
         <div className="search-summary-line">
           {loading && items.length === 0 ? (
             '正在检索…'
           ) : (
             <>
-              命中 <strong className="num search-summary-total">{total}</strong> 条语音
+              命中 <strong className="num search-summary-total">{total}</strong> 位干员语音
             </>
           )}
         </div>
       )}
 
-      {!query && (
+      {!hasActiveFilter && (
         <div className="empty-box">
-          <span className="mono">[SYS_STANDBY]</span> 输入任意关键词开始检索。支持 3 字及以上走 FTS5 高速索引，1–2 字自动回退精确子串匹配。
+          <span className="mono">[SYS_STANDBY]</span> 输入关键词，或点击上方「按语音类型筛选」选择「新年祝福」「生日」等类型直接浏览。
         </div>
       )}
 
-      {query && !loading && items.length === 0 && !error && (
+      {hasActiveFilter && !loading && items.length === 0 && !error && (
         <div className="empty-box">
-          <span className="mono">[SYS_EMPTY]</span> 未找到包含「{query}」的干员台词记录。
+          <span className="mono">[SYS_EMPTY]</span> 未找到符合当前条件的干员台词记录。
         </div>
       )}
 
       <div className="stack-list">
-        {items.map((hit, idx) => {
-          const src = avatarUrl(hit.avatar_path)
-          return (
-            <article className="voice-hit-card" key={`${hit.char_id}-${hit.voice_title}-${idx}`}>
-              <Link to={`/operator/${encodeURIComponent(hit.char_id)}`}>
-                {src ? (
-                  <img src={src} alt={hit.code_name} width={48} height={48} loading="lazy" />
-                ) : (
-                  <div className="op-avatar-fallback voice-avatar-fallback">
-                    {hit.code_name.slice(0, 2)}
-                  </div>
-                )}
-              </Link>
-              <div>
-                <div className="voice-hit-head">
-                  <Link to={`/operator/${encodeURIComponent(hit.char_id)}`} className="voice-hit-op">
-                    {hit.code_name}
-                  </Link>
-                  <span className="voice-hit-title">{hit.voice_title}</span>
-                </div>
-                <p className="voice-hit-text">
-                  <HighlightText text={hit.text} />
-                </p>
-              </div>
-            </article>
-          )
-        })}
+        {items.map((hit) => (
+          <VoiceHitCard key={`${hit.char_id}::${hit.voice_title}`} hit={hit} />
+        ))}
       </div>
 
       {items.length < total && (

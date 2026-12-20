@@ -1,11 +1,14 @@
+import '@fontsource/oswald/latin-700.css'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, type Location } from 'react-router-dom'
 import { api, avatarUrl, illustUrl } from '../api/client'
 import type { OperatorDetail, OperatorStoryGroup, SkinItem, VoiceLine } from '../api/types'
 import { ClassIcon } from '../components/ClassIcon'
 import { ExamBars } from '../components/ExamBars'
+import { HeroCalibratorSvg } from '../components/RhineMotion'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useSlidingIndicator } from '../hooks/useSlidingIndicator'
 import { loadLastSearch } from '../state/filters'
 
 type TabKey = 'overview' | 'combat' | 'skins' | 'story' | 'voices' | 'archive'
@@ -44,9 +47,11 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
   const location = useLocation()
   const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation
   const sheetRef = useRef<HTMLDivElement | null>(null)
+  const tabsRef = useRef<HTMLElement | null>(null)
   const [op, setOp] = useState<OperatorDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<TabKey>('overview')
+  const tabIndicatorStyle = useSlidingIndicator(tabsRef, `${op?.char_id ?? ''}:${tab}`, { insetX: 12 })
   const [voices, setVoices] = useState<VoiceLine[] | null>(null)
   const [voiceLoading, setVoiceLoading] = useState(false)
   const [allStories, setAllStories] = useState<OperatorStoryGroup[] | null>(null)
@@ -256,6 +261,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
       {topNavBar}
 
       <header className={`detail-hero${hasGallery ? ' hero-immersive' : ''}`}>
+        <HeroCalibratorSvg key={op.char_id} />
         {op.appellation && (
           <div className="hero-ghost-name" aria-hidden="true">
             {op.appellation.toUpperCase()}
@@ -431,21 +437,27 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
         )}
       </header>
 
-      <nav className="tabs-bar" role="tablist" aria-label="干员详情分类">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            className={`tab-btn${tab === t.key ? ' active' : ''}`}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-            {t.key === 'voices' ? ` (${op.voice_count})` : ''}
-            {t.key === 'skins' ? ` (${op.skin_count})` : ''}
-          </button>
-        ))}
+      <nav ref={tabsRef} className="tabs-bar" role="tablist" aria-label="干员详情分类">
+        {TABS.map((t) => {
+          const isActive = tab === t.key
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`tab-btn${isActive ? ' active' : ''}`}
+              onClick={() => setTab(t.key)}
+            >
+              <span>
+                {t.label}
+                {t.key === 'voices' ? ` (${op.voice_count})` : ''}
+                {t.key === 'skins' ? ` (${op.skin_count})` : ''}
+              </span>
+            </button>
+          )
+        })}
+        <span className="tab-active-bar" style={tabIndicatorStyle} aria-hidden="true" />
       </nav>
 
       {tab === 'overview' && (

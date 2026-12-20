@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ChipState } from '../state/filters'
+import { RhineCollapse } from './RhineMotion'
 import { TriStateChip } from './TriStateChip'
 
 interface Option {
@@ -65,7 +66,7 @@ export function FacetGroup({
         )}
       </div>
 
-      {open && (
+      <RhineCollapse open={open}>
         <div className="facet-group-body">
           <div className="facet-chips">
             {options.map((opt) => (
@@ -80,7 +81,7 @@ export function FacetGroup({
             ))}
           </div>
         </div>
-      )}
+      </RhineCollapse>
     </div>
   )
 }

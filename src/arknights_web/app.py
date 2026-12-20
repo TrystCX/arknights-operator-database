@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import re
 import threading
@@ -13,11 +14,11 @@ import urllib.request
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from arknights_db.paths import AVATARS_DIST_DIR, DIST_DIR, ILLUSTS_CACHE_DIR, ROOT_DIR
+from arknights_db.paths import AVATARS_DIST_DIR, DIST_DIR, ILLUSTS_CACHE_DIR, ROOT_DIR, STORIES_DB_PATH
 from arknights_web import queries, story_queries
 from arknights_web.db import connect, connect_stories
 
@@ -30,24 +31,42 @@ conn = connect()
 story_conn = connect_stories()
 
 _DB_LOCK = threading.Lock()
+_CACHE_LOCK = threading.Lock()
+_CACHE_VERSION: tuple[int, int, int, int] | None = None
 _DB_FINGERPRINT: str | None = None
+_JSON_CACHE: dict[str, bytes] = {}
+
+
+def _stat_pair(path) -> tuple[int, int]:
+    if not path.exists():
+        return (0, 0)
+    st = path.stat()
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _ensure_cache_fresh() -> str:
+    """基于主库与剧情库文件 stat 自动刷新进程内只读缓存，并生成稳定指纹 ETag。"""
+    global _CACHE_VERSION, _DB_FINGERPRINT
+    ver = (*_stat_pair(MAIN_DB_PATH), *_stat_pair(STORIES_DB_PATH))
+    if _CACHE_VERSION == ver and _DB_FINGERPRINT is not None:
+        return _DB_FINGERPRINT
+    with _CACHE_LOCK:
+        if _CACHE_VERSION == ver and _DB_FINGERPRINT is not None:
+            return _DB_FINGERPRINT
+        _JSON_CACHE.clear()
+        with _DB_LOCK:
+            meta_info = queries.get_meta(conn)
+        raw = (
+            f"{meta_info.get('total_records')}:{meta_info.get('unique_operators')}:"
+            f"{meta_info.get('latest_release')}:{meta_info.get('voice_lines')}:{ver}"
+        )
+        _DB_FINGERPRINT = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+        _CACHE_VERSION = ver
+        return _DB_FINGERPRINT
 
 
 def _get_db_etag(scope: str) -> str:
-    """基于数据库元数据与文件 mtime/size 生成稳定 ETag，供只读大接口做 304 协商缓存。"""
-    global _DB_FINGERPRINT
-    if _DB_FINGERPRINT is None:
-        with _DB_LOCK:
-            if _DB_FINGERPRINT is None:
-                meta_info = queries.get_meta(conn)
-                stat = MAIN_DB_PATH.stat() if MAIN_DB_PATH.exists() else None
-                raw = (
-                    f"{meta_info.get('total_records')}:{meta_info.get('unique_operators')}:"
-                    f"{meta_info.get('latest_release')}:{meta_info.get('voice_lines')}:"
-                    f"{stat.st_mtime_ns if stat else 0}:{stat.st_size if stat else 0}"
-                )
-                _DB_FINGERPRINT = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
-    return f'"{scope}-{_DB_FINGERPRINT}"'
+    return f'"{scope}-{_ensure_cache_fresh()}"'
 
 
 def _etag_matches(if_none_match: str | None, etag: str) -> bool:
@@ -66,14 +85,22 @@ def _etag_matches(if_none_match: str | None, etag: str) -> bool:
     return False
 
 
-def _etag_json_response(request: Request, scope: str, payload_fn) -> Response:
+def _cached_json_response(request: Request, scope: str, payload_fn) -> Response:
+    """只读聚合接口统一响应：进程内字节缓存 + ETag 304 协商，避免高频扫库与重复序列化。"""
     etag = _get_db_etag(scope)
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if _etag_matches(request.headers.get("if-none-match"), etag):
         return Response(status_code=304, headers=headers)
-    with _DB_LOCK:
-        data = payload_fn()
-    return JSONResponse(content=data, headers=headers)
+    raw = _JSON_CACHE.get(scope)
+    if raw is None:
+        with _CACHE_LOCK:
+            raw = _JSON_CACHE.get(scope)
+            if raw is None:
+                with _DB_LOCK:
+                    data = payload_fn()
+                raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                _JSON_CACHE[scope] = raw
+    return Response(content=raw, media_type="application/json; charset=utf-8", headers=headers)
 
 
 def _require_story_db():
@@ -82,28 +109,31 @@ def _require_story_db():
     return story_conn
 
 
+def _build_meta() -> dict:
+    base = queries.get_meta(conn)
+    if story_conn is not None:
+        base["stories"] = story_queries.get_stories_meta(story_conn)
+    return base
+
+
 @app.get("/api/meta")
-def meta() -> dict:
-    with _DB_LOCK:
-        base = queries.get_meta(conn)
-        if story_conn is not None:
-            base["stories"] = story_queries.get_stories_meta(story_conn)
-        return base
+def meta(request: Request) -> Response:
+    return _cached_json_response(request, "meta", _build_meta)
 
 
 @app.get("/api/operators")
 def operators(request: Request) -> Response:
-    return _etag_json_response(request, "ops", lambda: queries.list_operators_lite(conn))
+    return _cached_json_response(request, "ops", lambda: queries.list_operators_lite(conn))
 
 
 @app.get("/api/facets")
 def facets(request: Request) -> Response:
-    return _etag_json_response(request, "facets", lambda: queries.get_facets(conn))
+    return _cached_json_response(request, "facets", lambda: queries.get_facets(conn))
 
 
 @app.get("/api/timeline")
 def timeline(request: Request) -> Response:
-    return _etag_json_response(request, "timeline", lambda: queries.get_timeline(conn))
+    return _cached_json_response(request, "timeline", lambda: queries.get_timeline(conn))
 
 
 @app.get("/api/operators/{char_id}")
@@ -124,14 +154,27 @@ def operator_stories(char_id: str) -> list[dict]:
     return story_queries.get_operator_all_stories(_require_story_db(), conn, char_id)
 
 
+@app.get("/api/voices/titles")
+def voice_titles(request: Request) -> Response:
+    return _cached_json_response(request, "voice_titles", lambda: queries.list_voice_titles(conn))
+
+
 @app.get("/api/search/voices")
 def search_voices(
-    q: str = Query(..., min_length=1, max_length=50),
+    q: str = Query("", max_length=50),
+    voice_title: list[str] | None = Query(None),
     char_id: str | None = None,
     limit: int = Query(30, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> dict:
-    return queries.search_voices(conn, q, char_id=char_id, limit=limit, offset=offset)
+    return queries.search_voices(
+        conn,
+        q=q,
+        voice_titles=voice_title,
+        char_id=char_id,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @app.get("/api/stories/groups")

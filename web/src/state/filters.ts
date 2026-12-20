@@ -270,48 +270,6 @@ export function rightClickTreeChild(
   return toggleExclude(state, childDim, childVal)
 }
 
-function matchesTreePair(
-  opParentVals: string[],
-  opChildVals: string[],
-  state: FilterState,
-  parentDim: string,
-  childDim: string,
-  childToParent?: Map<string, string>,
-): boolean {
-  const parentMap = state.chips[parentDim] ?? {}
-  const childMap = state.chips[childDim] ?? {}
-
-  for (const pv of opParentVals) {
-    if (parentMap[pv] === 'exclude') return false
-  }
-  for (const cv of opChildVals) {
-    if (childMap[cv] === 'exclude') return false
-  }
-
-  const incParents = new Set(Object.keys(parentMap).filter((k) => parentMap[k] === 'include'))
-  const incChildren = new Set(Object.keys(childMap).filter((k) => childMap[k] === 'include'))
-
-  if (incParents.size === 0 && incChildren.size === 0) return true
-  if (opChildVals.some((cv) => incChildren.has(cv))) return true
-
-  for (const pv of opParentVals) {
-    if (!incParents.has(pv)) continue
-    if (childToParent) {
-      let hasChildSelectedUnderParent = false
-      for (const cName of incChildren) {
-        if (childToParent.get(cName) === pv) {
-          hasChildSelectedUnderParent = true
-          break
-        }
-      }
-      if (!hasChildSelectedUnderParent) return true
-    } else {
-      return true
-    }
-  }
-  return false
-}
-
 // 兼容导出原职业函数名，供 ProfessionTreeFilter 直接使用
 export const getProfessionVisualState = (state: FilterState, prof: string, subsOfProf: string[]) =>
   getTreeVisualState(state, 'profession', 'sub', prof, subsOfProf)
@@ -333,41 +291,197 @@ export function activeCount(state: FilterState): number {
   return Object.values(state.chips).reduce((n, m) => n + Object.keys(m).length, 0) + (state.q ? 1 : 0) + rangeCnt
 }
 
-export function matches(op: OperatorLite, state: FilterState, subToProf?: Map<string, string>): boolean {
-  if (state.q) {
-    const q = state.q.trim().toLowerCase()
-    if (q) {
-      const hitName = op.code_name.toLowerCase().includes(q) || op.appellation.toLowerCase().includes(q)
-      const hitAlias = (op.aliases ?? []).some((a) => a.toLowerCase().includes(q))
-      if (!hitName && !hitAlias) return false
+interface CompiledTreeCond {
+  parentMap: Record<string, ChipState>
+  childMap: Record<string, ChipState>
+  incParents: Set<string>
+  incChildren: Set<string>
+  hasInclude: boolean
+  hasAny: boolean
+  childToParent?: Map<string, string>
+}
+
+interface CompiledDimCond {
+  key: string
+  dim: DimensionDef
+  excludes: Set<string>
+  includes: string[]
+  isAnd: boolean
+}
+
+export interface CompiledFilter {
+  qLower: string
+  costMinNum: number | null
+  costMaxNum: number | null
+  dateFrom: string
+  dateTo: string
+  profTree: CompiledTreeCond
+  acqTree: CompiledTreeCond
+  dims: CompiledDimCond[]
+}
+
+function compileTreeCond(
+  state: FilterState,
+  parentDim: string,
+  childDim: string,
+  childToParent?: Map<string, string>,
+): CompiledTreeCond {
+  const parentMap = state.chips[parentDim] ?? {}
+  const childMap = state.chips[childDim] ?? {}
+  const incParents = new Set<string>()
+  const incChildren = new Set<string>()
+  let hasExclude = false
+  for (const [k, st] of Object.entries(parentMap)) {
+    if (st === 'include') incParents.add(k)
+    else if (st === 'exclude') hasExclude = true
+  }
+  for (const [k, st] of Object.entries(childMap)) {
+    if (st === 'include') incChildren.add(k)
+    else if (st === 'exclude') hasExclude = true
+  }
+  const hasInclude = incParents.size > 0 || incChildren.size > 0
+  return {
+    parentMap,
+    childMap,
+    incParents,
+    incChildren,
+    hasInclude,
+    hasAny: hasInclude || hasExclude,
+    childToParent,
+  }
+}
+
+function matchesCompiledTree(opParentVals: string[], opChildVals: string[], cond: CompiledTreeCond): boolean {
+  if (!cond.hasAny) return true
+  const { parentMap, childMap, incParents, incChildren, hasInclude, childToParent } = cond
+
+  for (let i = 0; i < opParentVals.length; i++) {
+    if (parentMap[opParentVals[i]] === 'exclude') return false
+  }
+  for (let i = 0; i < opChildVals.length; i++) {
+    if (childMap[opChildVals[i]] === 'exclude') return false
+  }
+
+  if (!hasInclude) return true
+
+  for (let i = 0; i < opChildVals.length; i++) {
+    if (incChildren.has(opChildVals[i])) return true
+  }
+
+  for (let i = 0; i < opParentVals.length; i++) {
+    const pv = opParentVals[i]
+    if (!incParents.has(pv)) continue
+    if (childToParent) {
+      let hasChildSelectedUnderParent = false
+      for (const cName of incChildren) {
+        if (childToParent.get(cName) === pv) {
+          hasChildSelectedUnderParent = true
+          break
+        }
+      }
+      if (!hasChildSelectedUnderParent) return true
+    } else {
+      return true
     }
   }
-  if (state.costMin !== '' && op.max_pot_dp_cost < Number(state.costMin)) return false
-  if (state.costMax !== '' && op.max_pot_dp_cost > Number(state.costMax)) return false
-  if (state.dateFrom && (!op.cn_release_date || op.cn_release_date < state.dateFrom)) return false
-  if (state.dateTo && (!op.cn_release_date || op.cn_release_date > state.dateTo)) return false
+  return false
+}
 
-  if (!matchesTreePair([op.profession], [op.sub_profession], state, 'profession', 'sub', subToProf)) return false
-  if (!matchesTreePair(op.acq_categories ?? [], op.acq_tier2_list ?? [], state, 'acq_cat', 'acq', ACQ_SUB_TO_CAT)) {
-    return false
+function matchesCompiledDim(op: OperatorLite, cond: CompiledDimCond): boolean {
+  const raw = cond.dim.get(op)
+  if (raw.length === 0) {
+    return cond.includes.length === 0
   }
+  if (raw.length === 1) {
+    const val = raw[0]
+    if (cond.excludes.size > 0 && cond.excludes.has(val)) return false
+    if (cond.includes.length === 0) return true
+    if (cond.isAnd) return cond.includes.every((v) => v === val)
+    return cond.includes.includes(val)
+  }
+  const values = new Set(raw)
+  if (cond.excludes.size > 0) {
+    for (const ex of cond.excludes) {
+      if (values.has(ex)) return false
+    }
+  }
+  if (cond.includes.length === 0) return true
+  return cond.isAnd ? cond.includes.every((v) => values.has(v)) : cond.includes.some((v) => values.has(v))
+}
 
+function matchesGlobalFilter(op: OperatorLite, compiled: CompiledFilter): boolean {
+  if (compiled.qLower) {
+    const q = compiled.qLower
+    const hitName = op.code_name.toLowerCase().includes(q) || op.appellation.toLowerCase().includes(q)
+    if (!hitName) {
+      const aliases = op.aliases
+      let hitAlias = false
+      if (aliases) {
+        for (let i = 0; i < aliases.length; i++) {
+          if (aliases[i].toLowerCase().includes(q)) {
+            hitAlias = true
+            break
+          }
+        }
+      }
+      if (!hitAlias) return false
+    }
+  }
+  if (compiled.costMinNum !== null && op.max_pot_dp_cost < compiled.costMinNum) return false
+  if (compiled.costMaxNum !== null && op.max_pot_dp_cost > compiled.costMaxNum) return false
+  if (compiled.dateFrom && (!op.cn_release_date || op.cn_release_date < compiled.dateFrom)) return false
+  if (compiled.dateTo && (!op.cn_release_date || op.cn_release_date > compiled.dateTo)) return false
+  return true
+}
+
+/** 预编译筛选条件，避免在干员遍历热循环内反复构造 Set / Object.keys / Number */
+export function compileFilter(state: FilterState, subToProf?: Map<string, string>): CompiledFilter {
+  const dims: CompiledDimCond[] = []
   for (const [dimKey, chipMap] of Object.entries(state.chips)) {
     if (dimKey === 'profession' || dimKey === 'sub' || dimKey === 'acq_cat' || dimKey === 'acq') continue
     const dim = DIM_BY_KEY[dimKey]
     if (!dim) continue
-    const values = new Set(dim.get(op))
+    const excludes = new Set<string>()
     const includes: string[] = []
     for (const [v, st] of Object.entries(chipMap)) {
-      if (st === 'exclude' && values.has(v)) return false
-      if (st === 'include') includes.push(v)
+      if (st === 'exclude') excludes.add(v)
+      else if (st === 'include') includes.push(v)
     }
-    if (includes.length) {
-      const ok = state.and[dimKey] ? includes.every((v) => values.has(v)) : includes.some((v) => values.has(v))
-      if (!ok) return false
+    if (excludes.size > 0 || includes.length > 0) {
+      dims.push({ key: dimKey, dim, excludes, includes, isAnd: Boolean(state.and[dimKey]) })
     }
   }
+  return {
+    qLower: state.q ? state.q.trim().toLowerCase() : '',
+    costMinNum: state.costMin !== '' ? Number(state.costMin) : null,
+    costMaxNum: state.costMax !== '' ? Number(state.costMax) : null,
+    dateFrom: state.dateFrom,
+    dateTo: state.dateTo,
+    profTree: compileTreeCond(state, 'profession', 'sub', subToProf),
+    acqTree: compileTreeCond(state, 'acq_cat', 'acq', ACQ_SUB_TO_CAT),
+    dims,
+  }
+}
+
+export function matchesCompiled(op: OperatorLite, compiled: CompiledFilter): boolean {
+  if (!matchesGlobalFilter(op, compiled)) return false
+  if (compiled.profTree.hasAny && !matchesCompiledTree([op.profession], [op.sub_profession], compiled.profTree)) {
+    return false
+  }
+  if (
+    compiled.acqTree.hasAny &&
+    !matchesCompiledTree(op.acq_categories ?? [], op.acq_tier2_list ?? [], compiled.acqTree)
+  ) {
+    return false
+  }
+  for (let i = 0; i < compiled.dims.length; i++) {
+    if (!matchesCompiledDim(op, compiled.dims[i])) return false
+  }
   return true
+}
+
+export function matches(op: OperatorLite, state: FilterState, subToProf?: Map<string, string>): boolean {
+  return matchesCompiled(op, compileFilter(state, subToProf))
 }
 
 export function sortOps(ops: OperatorLite[], key: SortKey): OperatorLite[] {
@@ -384,6 +498,119 @@ export function sortOps(ops: OperatorLite[], key: SortKey): OperatorLite[] {
   return arr.sort(cmp[key])
 }
 
+const TREE_PROF_GROUP = '__TREE_PROF__'
+const TREE_ACQ_GROUP = '__TREE_ACQ__'
+
+function groupOfDim(dimKey: string): string {
+  if (dimKey === 'profession' || dimKey === 'sub') return TREE_PROF_GROUP
+  if (dimKey === 'acq_cat' || dimKey === 'acq') return TREE_ACQ_GROUP
+  return dimKey
+}
+
+function accumulateDimValues(counts: Map<string, number>, dim: DimensionDef, op: OperatorLite): void {
+  const vals = dim.get(op)
+  if (vals.length === 0) return
+  if (vals.length === 1) {
+    const v = vals[0]
+    counts.set(v, (counts.get(v) ?? 0) + 1)
+    return
+  }
+  const seen = new Set<string>()
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i]
+    if (seen.has(v)) continue
+    seen.add(v)
+    counts.set(v, (counts.get(v) ?? 0) + 1)
+  }
+}
+
+/**
+ * 单次遍历批量计算多个维度的动态命中数（数学等价于逐维度调用 facetCounts）：
+ * - 对每条干员先过全局条件，再检查所有活跃分面组；
+ * - 0 组失败：所有目标维度 +1；
+ * - 仅 1 组失败：仅归属该组的维度（忽略自身条件）+1；
+ * - >=2 组失败：提前截断跳过。
+ */
+export function computeFacetCountsBatch(
+  ops: OperatorLite[],
+  compiled: CompiledFilter,
+  dimKeys: readonly string[],
+): Record<string, Map<string, number>> {
+  const out: Record<string, Map<string, number>> = {}
+  const dims: { key: string; dim: DimensionDef; map: Map<string, number> }[] = []
+  const byGroup = new Map<string, { key: string; dim: DimensionDef; map: Map<string, number> }[]>()
+
+  for (let i = 0; i < dimKeys.length; i++) {
+    const key = dimKeys[i]
+    const dim = DIM_BY_KEY[key]
+    if (!dim) continue
+    const map = new Map<string, number>()
+    out[key] = map
+    const entry = { key, dim, map }
+    dims.push(entry)
+    const g = groupOfDim(key)
+    let list = byGroup.get(g)
+    if (!list) {
+      list = []
+      byGroup.set(g, list)
+    }
+    list.push(entry)
+  }
+
+  const profActive = compiled.profTree.hasAny
+  const acqActive = compiled.acqTree.hasAny
+  const activeDims = compiled.dims
+  const activeDimLen = activeDims.length
+
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i]
+    if (!matchesGlobalFilter(op, compiled)) continue
+
+    let failedGroup: string | null = null
+    let failedCount = 0
+
+    if (profActive && !matchesCompiledTree([op.profession], [op.sub_profession], compiled.profTree)) {
+      failedGroup = TREE_PROF_GROUP
+      failedCount = 1
+    }
+
+    if (
+      acqActive &&
+      !matchesCompiledTree(op.acq_categories ?? [], op.acq_tier2_list ?? [], compiled.acqTree)
+    ) {
+      if (failedCount >= 1) continue
+      failedGroup = TREE_ACQ_GROUP
+      failedCount = 1
+    }
+
+    for (let j = 0; j < activeDimLen; j++) {
+      const cond = activeDims[j]
+      if (!matchesCompiledDim(op, cond)) {
+        failedCount++
+        if (failedCount >= 2) break
+        failedGroup = cond.key
+      }
+    }
+
+    if (failedCount >= 2) continue
+
+    if (failedCount === 0) {
+      for (let k = 0; k < dims.length; k++) {
+        accumulateDimValues(dims[k].map, dims[k].dim, op)
+      }
+    } else if (failedGroup !== null) {
+      const targets = byGroup.get(failedGroup)
+      if (targets) {
+        for (let k = 0; k < targets.length; k++) {
+          accumulateDimValues(targets[k].map, targets[k].dim, op)
+        }
+      }
+    }
+  }
+
+  return out
+}
+
 /** 计算某个维度的动态命中数（忽略本维度自身条件；树状维度联合计算） */
 export function facetCounts(
   ops: OperatorLite[],
@@ -391,23 +618,8 @@ export function facetCounts(
   dimKey: string,
   subToProf?: Map<string, string>,
 ): Map<string, number> {
-  const dim = DIM_BY_KEY[dimKey]
-  const rest: FilterState = { ...state, chips: { ...state.chips } }
-  if (dimKey === 'profession' || dimKey === 'sub') {
-    delete rest.chips.profession
-    delete rest.chips.sub
-  } else if (dimKey === 'acq_cat' || dimKey === 'acq') {
-    delete rest.chips.acq_cat
-    delete rest.chips.acq
-  } else {
-    delete rest.chips[dimKey]
-  }
-  const counts = new Map<string, number>()
-  for (const op of ops) {
-    if (!matches(op, rest, subToProf)) continue
-    for (const v of new Set(dim.get(op))) counts.set(v, (counts.get(v) ?? 0) + 1)
-  }
-  return counts
+  const compiled = compileFilter(state, subToProf)
+  return computeFacetCountsBatch(ops, compiled, [dimKey])[dimKey] ?? new Map()
 }
 
 export function toSearchParams(state: FilterState): URLSearchParams {

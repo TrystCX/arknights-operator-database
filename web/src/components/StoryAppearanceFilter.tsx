@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { toggleAndDim, toggleExclude, toggleInclude, type FilterState } from '../state/filters'
+import { RhineCollapse } from './RhineMotion'
 import { TriStateChip } from './TriStateChip'
 
 const STORY_TYPE_ORDER = ['主线剧情', 'SideStory', '故事集', '干员密录'] as const
@@ -98,7 +99,7 @@ export function StoryAppearanceFilter({ filter, onChange, typeCounts, groupCount
           )}
         </div>
 
-        {groupOpen && (
+        <RhineCollapse open={groupOpen}>
           <div className="story-group-picker-body">
             <input
               type="search"
@@ -130,7 +131,7 @@ export function StoryAppearanceFilter({ filter, onChange, typeCounts, groupCount
               )}
             </div>
           </div>
-        )}
+        </RhineCollapse>
       </div>
     </div>
   )

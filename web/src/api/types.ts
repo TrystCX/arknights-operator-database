@@ -168,12 +168,23 @@ export interface VoiceLine {
   unlock_type: string
 }
 
+export interface VoiceVariant {
+  text: string
+}
+
 export interface VoiceHit {
   char_id: string
   code_name: string
   voice_title: string
   text: string // \u0001 ... \u0002 包裹高亮片段
   avatar_path: string | null
+  variants?: VoiceVariant[]
+}
+
+export interface VoiceTitleFacet {
+  voice_title: string
+  operator_count: number
+  line_count: number
 }
 
 export interface TimelineRepOperator {

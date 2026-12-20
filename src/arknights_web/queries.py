@@ -179,13 +179,137 @@ def get_operator_voices(conn: sqlite3.Connection, char_id: str) -> list[dict]:
     ]
 
 
+def list_voice_titles(conn: sqlite3.Connection) -> list[dict]:
+    """统计全库各语音类型（voice_title）的去重干员数与台词行数。"""
+    rows = conn.execute(
+        """
+        SELECT voice_title, COUNT(DISTINCT char_id) AS operator_count, COUNT(*) AS line_count
+        FROM operator_voices
+        WHERE voice_title != ''
+        GROUP BY voice_title
+        """
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _highlight_text(raw: str, q: str) -> str:
+    if not q:
+        return raw
+    return raw.replace(q, f"\u0001{q}\u0002")
+
+
+def _dedup_and_group_voices(
+    raw_items: list[dict],
+    q: str,
+    avatars: dict[str, str | None],
+) -> list[dict]:
+    """
+    先剔除 (char_id, voice_title, voice_text) 完全重复的行；
+    同一干员同一 voice_title 下存在多条不同台词（如普通话 + 方言/时装变体）时，
+    合并为单张结果卡片，额外变体放入 variants 供前端默认折叠展开。
+    """
+    grouped: list[dict] = []
+    index_by_key: dict[tuple[str, str], int] = {}
+
+    for row in raw_items:
+        char_id = row["char_id"]
+        voice_title = row["voice_title"]
+        raw_text = row["raw_text"]
+        key = (char_id, voice_title)
+
+        if key not in index_by_key:
+            idx = len(grouped)
+            index_by_key[key] = idx
+            grouped.append(
+                {
+                    "char_id": char_id,
+                    "code_name": row["code_name"],
+                    "voice_title": voice_title,
+                    "text": _highlight_text(raw_text, q),
+                    "avatar_path": avatars.get(char_id),
+                    "_raw_texts": [raw_text],
+                }
+            )
+        else:
+            entry = grouped[index_by_key[key]]
+            if raw_text in entry["_raw_texts"]:
+                continue
+            entry["_raw_texts"].append(raw_text)
+            variants = entry.setdefault("variants", [])
+            variants.append({"text": _highlight_text(raw_text, q)})
+
+    for entry in grouped:
+        entry.pop("_raw_texts", None)
+    return grouped
+
+
 def search_voices(
     conn: sqlite3.Connection,
-    q: str,
+    q: str = "",
+    voice_titles: list[str] | None = None,
     char_id: str | None = None,
     limit: int = 30,
     offset: int = 0,
 ) -> dict:
+    """
+    台词检索与语音类型筛选：
+    - 支持仅按 voice_title 筛选（如新年祝福 / 生日），也支持 q + voice_title 组合
+    - trigram 分词要求查询至少 3 个字符，1–2 字自动回退精确子串匹配
+    - 自动剔除完全重复台词，并将同一干员同标题的方言/时装变体合并为单卡
+    """
+    q = (q or "").strip()
+    clean_titles = [t.strip() for t in (voice_titles or []) if t and t.strip()]
+    if not q and not clean_titles and not char_id:
+        return {"total": 0, "items": []}
+
+    filters_sql: list[str] = []
+    args: list[object] = []
+
+    if char_id:
+        filters_sql.append("v.char_id = ?")
+        args.append(char_id)
+
+    if clean_titles:
+        placeholders = ",".join("?" for _ in clean_titles)
+        filters_sql.append(f"v.voice_title IN ({placeholders})")
+        args.extend(clean_titles)
+
+    if q and len(q) >= 3:
+        phrase = 'voice_text : "' + q.replace('"', '""') + '"'
+        filters_sql.append("operator_voices_fts MATCH ?")
+        args.append(phrase)
+        where_sql = " WHERE " + " AND ".join(filters_sql)
+        rows = conn.execute(
+            f"SELECT v.char_id, v.code_name, v.voice_title, v.voice_text AS raw_text "
+            f"FROM operator_voices_fts v{where_sql} ORDER BY rank, v.rowid",
+            args,
+        ).fetchall()
+    elif q:
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        filters_sql.append("v.voice_text LIKE ? ESCAPE '\\'")
+        args.append(like)
+        where_sql = " WHERE " + " AND ".join(filters_sql)
+        rows = conn.execute(
+            f"SELECT v.char_id, v.code_name, v.voice_title, v.voice_text AS raw_text "
+            f"FROM operator_voices_fts v{where_sql} ORDER BY v.rowid",
+            args,
+        ).fetchall()
+    else:
+        where_sql = (" WHERE " + " AND ".join(filters_sql)) if filters_sql else ""
+        rows = conn.execute(
+            f"SELECT v.char_id, v.code_name, v.voice_title, v.voice_text AS raw_text "
+            f"FROM operator_voices_fts v{where_sql} ORDER BY v.rowid",
+            args,
+        ).fetchall()
+
+    avatars = {
+        r["char_id"]: r["avatar_path"]
+        for r in conn.execute("SELECT char_id, avatar_path FROM operators")
+    }
+    merged = _dedup_and_group_voices([dict(r) for r in rows], q, avatars)
+    total = len(merged)
+    paged = merged[offset : offset + limit]
+    return {"total": total, "items": paged}
     """台词全文检索。trigram 分词要求查询至少 3 个字符，更短时回退 LIKE。"""
     q = q.strip()
     if not q:

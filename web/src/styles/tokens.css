@@ -3,7 +3,7 @@
   --bg-canvas: var(--rl-bg);
   --bg-topbar: var(--rl-surface);
   --bg-panel: var(--rl-surface);
-  --bg-elevated: var(--rl-surface-recessed);
+  --bg-elevated: var(--rl-surface-elevated);
   --bg-hover: var(--rl-surface-hover);
 
   --line: var(--rl-grid);
@@ -82,6 +82,7 @@
 
 html {
   scrollbar-gutter: stable;
+  zoom: var(--rl-zoom, 1);
 }
 
 html,

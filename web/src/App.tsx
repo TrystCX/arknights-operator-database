@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { getMetaCached } from './api/cache'
 import type { Meta } from './api/types'
 import { RhineBackdrop } from './components/RhineBackdrop'
 import { RhineEmblem } from './components/RhineEmblem'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
+import { useSlidingIndicator } from './hooks/useSlidingIndicator'
 import { SearchPage } from './pages/SearchPage'
 import { loadLastSearch } from './state/filters'
 
@@ -16,10 +17,12 @@ const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m
 
 function Topbar({ meta, metaError }: { meta: Meta | null; metaError: boolean }) {
   const location = useLocation()
+  const navRef = useRef<HTMLElement | null>(null)
   // 从详情页或语音页返回检索台时保留原筛选条件；已在检索台时不误清当前查询串
   const searchHomeTo = location.pathname === '/' ? `/${location.search}` : `/${loadLastSearch()}`
   const sysState = metaError ? 'fault' : meta ? 'nominal' : 'standby'
   const sysLabel = metaError ? 'FAULT' : meta ? 'NOMINAL' : 'STANDBY'
+  const navIndicatorStyle = useSlidingIndicator(navRef, location.pathname, { insetX: 10 })
 
   return (
     <header className="topbar">
@@ -33,16 +36,17 @@ function Topbar({ meta, metaError }: { meta: Meta | null; metaError: boolean }) 
             </span>
           </Link>
 
-          <nav className="topbar-nav" aria-label="主导航">
+          <nav ref={navRef} className="topbar-nav" aria-label="主导航">
             <NavLink to={searchHomeTo} end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-              干员检索台
+              <span>干员检索台</span>
             </NavLink>
             <NavLink to="/voices" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-              语音全文检索
+              <span>语音全文检索</span>
             </NavLink>
             <NavLink to="/stories" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-              剧情全文检索
+              <span>剧情全文检索</span>
             </NavLink>
+            <span className="nav-active-bar" style={navIndicatorStyle} aria-hidden="true" />
           </nav>
         </div>
 
@@ -85,7 +89,7 @@ function AppRoutes() {
         <Route path="*" element={<NotFound />} />
       </Routes>
       {backgroundLocation && (
-        <Routes>
+        <Routes location={location} key={location.pathname}>
           <Route path="/operator/:charId" element={<OperatorPage isModal />} />
         </Routes>
       )}

@@ -9,6 +9,7 @@ import {
   rightClickTreeParent,
   type FilterState,
 } from '../state/filters'
+import { RhineCollapse } from './RhineMotion'
 import { TriStateChip } from './TriStateChip'
 
 const ACQ_CAT_ORDER = ['寻访抽取', '公开招募', '商店兑换', '免费赠送'] as const
@@ -147,33 +148,35 @@ export function AcquisitionTreeFilter({ filter, onChange, catCounts, subCounts }
         })}
       </div>
 
-      {activeCat && activeSubs.length > 0 && (
-        <div className="sub-drawer">
-          <div className="sub-drawer-head">
-            <span className="sub-drawer-title">
-              {activeCat}细分（{activeSubs.length}）
-              {activeCatExcluded && <em className="sub-locked-tip"> · 大类已排除，细分已失效</em>}
-              {activeCatIncludedAll && <em className="sub-all-tip"> · 当前全选，点选细分可缩窄，右键可剔除</em>}
-            </span>
-            <button type="button" className="sub-drawer-close" onClick={() => setActiveCat(null)}>
-              收起
-            </button>
+      <RhineCollapse open={Boolean(activeCat && activeSubs.length > 0)} contentKey={activeCat ?? 'none'}>
+        {activeCat && activeSubs.length > 0 && (
+          <div className="sub-drawer">
+            <div className="sub-drawer-head">
+              <span className="sub-drawer-title">
+                {activeCat}细分（{activeSubs.length}）
+                {activeCatExcluded && <em className="sub-locked-tip"> · 大类已排除，细分已失效</em>}
+                {activeCatIncludedAll && <em className="sub-all-tip"> · 当前全选，点选细分可缩窄，右键可剔除</em>}
+              </span>
+              <button type="button" className="sub-drawer-close" onClick={() => setActiveCat(null)}>
+                收起
+              </button>
+            </div>
+            <div className="facet-chips">
+              {activeSubs.map((sub) => (
+                <TriStateChip
+                  key={sub}
+                  label={sub}
+                  count={subCounts.get(sub) ?? 0}
+                  state={filter.chips.acq?.[sub]}
+                  disabled={activeCatExcluded}
+                  onInclude={() => onChange(leftClickTreeChild(filter, 'acq_cat', 'acq', activeCat, sub, activeSubs))}
+                  onExclude={() => onChange(rightClickTreeChild(filter, 'acq_cat', 'acq', activeCat, sub))}
+                />
+              ))}
+            </div>
           </div>
-          <div className="facet-chips">
-            {activeSubs.map((sub) => (
-              <TriStateChip
-                key={sub}
-                label={sub}
-                count={subCounts.get(sub) ?? 0}
-                state={filter.chips.acq?.[sub]}
-                disabled={activeCatExcluded}
-                onInclude={() => onChange(leftClickTreeChild(filter, 'acq_cat', 'acq', activeCat, sub, activeSubs))}
-                onExclude={() => onChange(rightClickTreeChild(filter, 'acq_cat', 'acq', activeCat, sub))}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </RhineCollapse>
     </div>
   )
 }

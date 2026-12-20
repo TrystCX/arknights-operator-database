@@ -93,8 +93,6 @@ export function TimelineModal({ open, loading = false, events, dateFrom, dateTo,
     return { nodes, ops }
   }, [events, previewFrom, previewTo])
 
-  if (!open) return null
-
   const handleNodeClick = (date: string) => {
     if (!anchor) {
       setAnchor(date)
@@ -121,8 +119,16 @@ export function TimelineModal({ open, loading = false, events, dateFrom, dateTo,
     document.getElementById(`tl-year-${year}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  if (!open) return null
+
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="明日方舟编年史节点选择" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="明日方舟编年史节点选择"
+      onClick={onClose}
+    >
       <div className="tl-modal" onClick={(e) => e.stopPropagation()}>
         <header className="tl-modal-head">
           <div>

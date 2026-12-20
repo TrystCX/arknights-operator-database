@@ -1,27 +1,37 @@
-import { memo } from 'react'
-import { Link, type Location } from 'react-router-dom'
+import { memo, type MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { avatarUrl } from '../api/client'
 import type { OperatorLite } from '../api/types'
 import { ClassIcon } from './ClassIcon'
 
+function isPlainLeftClick(e: MouseEvent<HTMLAnchorElement>): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+}
+
 /** 标准干员档案卡片（字号饱满、展示职业/分支/满潜费/阻挡/主线/限定/赠送标识） */
 export const OperatorCard = memo(function OperatorCard({
   op,
-  backgroundLocation,
+  onOpenModal,
 }: {
   op: OperatorLite
-  backgroundLocation?: Location
+  onOpenModal?: (charId: string) => void
 }) {
   const src = avatarUrl(op.avatar_path)
   const rarityColor = `var(--rarity-${op.rarity_num})`
   const rarityOnDark = `var(--rarity-on-dark-${op.rarity_num})`
   const isFreeOnly = op.acq_tier1 === '赠送（非抽取）'
+  const to = `/operator/${encodeURIComponent(op.char_id)}`
 
   return (
     <Link
-      to={`/operator/${encodeURIComponent(op.char_id)}`}
-      state={backgroundLocation ? { backgroundLocation } : undefined}
+      to={to}
       className="op-card"
+      onClick={(e) => {
+        if (onOpenModal && isPlainLeftClick(e)) {
+          e.preventDefault()
+          onOpenModal(op.char_id)
+        }
+      }}
     >
       <div className="op-avatar-box">
         {src ? (
@@ -70,21 +80,27 @@ export const OperatorCard = memo(function OperatorCard({
 /** 紧凑头像墙卡片（单屏容纳更多干员，适合快速浏览） */
 export const CompactOperatorCard = memo(function CompactOperatorCard({
   op,
-  backgroundLocation,
+  onOpenModal,
 }: {
   op: OperatorLite
-  backgroundLocation?: Location
+  onOpenModal?: (charId: string) => void
 }) {
   const src = avatarUrl(op.avatar_path)
   const rarityColor = `var(--rarity-${op.rarity_num})`
   const rarityOnDark = `var(--rarity-on-dark-${op.rarity_num})`
+  const to = `/operator/${encodeURIComponent(op.char_id)}`
 
   return (
     <Link
-      to={`/operator/${encodeURIComponent(op.char_id)}`}
-      state={backgroundLocation ? { backgroundLocation } : undefined}
+      to={to}
       className="op-compact-card"
       title={`${op.code_name}（★${op.rarity_num} ${op.profession}/${op.sub_profession}）`}
+      onClick={(e) => {
+        if (onOpenModal && isPlainLeftClick(e)) {
+          e.preventDefault()
+          onOpenModal(op.char_id)
+        }
+      }}
     >
       {src ? (
         <img src={src} alt={op.code_name} width={112} height={112} loading="lazy" decoding="async" />

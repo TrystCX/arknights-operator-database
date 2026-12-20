@@ -78,12 +78,28 @@ class TestWebQueries(unittest.TestCase):
         self.assertIsNone(queries.get_operator_detail(self.conn, "char_000_nobody"))
 
     def test_voice_search_fts_and_like(self) -> None:
-        res = queries.search_voices(self.conn, "罗德岛")
+        res = queries.search_voices(self.conn, q="罗德岛")
         self.assertGreater(res["total"], 20)
         self.assertIn("\u0001罗德岛\u0002", res["items"][0]["text"])
-        short = queries.search_voices(self.conn, "博士")
+        short = queries.search_voices(self.conn, q="博士")
         self.assertGreater(short["total"], 100)
         self.assertIn("\u0001博士\u0002", short["items"][0]["text"])
+
+    def test_voice_title_filter_and_dedup_variants(self) -> None:
+        titles = queries.list_voice_titles(self.conn)
+        title_names = {t["voice_title"] for t in titles}
+        self.assertIn("新年祝福", title_names)
+        self.assertIn("生日", title_names)
+
+        ny_res = queries.search_voices(self.conn, voice_titles=["新年祝福"], limit=100)
+        self.assertGreater(ny_res["total"], 400)
+        seen_keys = {(it["char_id"], it["voice_title"]) for it in ny_res["items"]}
+        self.assertEqual(len(seen_keys), len(ny_res["items"]))
+
+        fengnian = queries.search_voices(self.conn, q="丰年", limit=20)
+        shu_hits = [it for it in fengnian["items"] if it["char_id"] == "char_2025_shu" and it["voice_title"] == "新年祝福"]
+        self.assertEqual(len(shu_hits), 1)
+        self.assertTrue(shu_hits[0].get("variants"))
 
     def test_timeline_and_main_story_person_merge(self) -> None:
         tl = queries.get_timeline(self.conn)
