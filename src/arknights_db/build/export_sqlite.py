@@ -87,7 +87,8 @@ CREATE TABLE operators (
     release_activity_type TEXT,
     release_activity_name TEXT,
     story_types_json TEXT,
-    story_groups_json TEXT
+    story_groups_json TEXT,
+    module_count INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX idx_ops_canonical ON operators(canonical_operator_id);
@@ -113,7 +114,9 @@ CREATE TABLE operator_details (
     profile_stories_json TEXT NOT NULL,
     cv_json TEXT NOT NULL,
     default_illusts_json TEXT NOT NULL,
-    skins_json TEXT NOT NULL
+    skins_json TEXT NOT NULL,
+    combat_data_json TEXT NOT NULL DEFAULT '{}',
+    voice_packs_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE operator_story_appearances (
@@ -133,7 +136,8 @@ CREATE TABLE operator_voices (
     voice_id TEXT NOT NULL,
     voice_title TEXT NOT NULL,
     voice_text TEXT NOT NULL,
-    unlock_type TEXT
+    unlock_type TEXT,
+    word_key TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX idx_voices_char ON operator_voices(char_id);
 
@@ -294,6 +298,7 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                     op.get("release_activity_name", ""),
                     json.dumps(op.get("story_types", []), ensure_ascii=False),
                     json.dumps(op.get("story_groups", []), ensure_ascii=False),
+                    int(op.get("module_count", len(op.get("modules", [])))),
                 )
             )
 
@@ -307,6 +312,8 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                     json.dumps(op["cv"], ensure_ascii=False),
                     json.dumps(op.get("default_illusts", []), ensure_ascii=False),
                     json.dumps(op.get("skins", []), ensure_ascii=False),
+                    json.dumps(op.get("combat") or {}, ensure_ascii=False),
+                    json.dumps(op.get("voice_packs", []), ensure_ascii=False),
                 )
             )
 
@@ -329,6 +336,7 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                         v["voice_title"],
                         v["voice_text"],
                         v["unlock_type"],
+                        v.get("word_key") or op["char_id"],
                     )
                 )
                 fts_rows.append(
@@ -341,11 +349,11 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
                 )
 
         conn.executemany(
-            f"INSERT INTO operators VALUES ({','.join(['?'] * 75)})",
+            f"INSERT INTO operators VALUES ({','.join(['?'] * 76)})",
             op_rows,
         )
         conn.executemany(
-            "INSERT INTO operator_details VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO operator_details VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             detail_rows,
         )
         conn.executemany(
@@ -353,7 +361,7 @@ def export_sqlite(dataset: dict, out_path: Path | None = None) -> Path:
             story_rows,
         )
         conn.executemany(
-            "INSERT INTO operator_voices (char_id, voice_id, voice_title, voice_text, unlock_type) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO operator_voices (char_id, voice_id, voice_title, voice_text, unlock_type, word_key) VALUES (?, ?, ?, ?, ?, ?)",
             voice_rows,
         )
         conn.executemany(

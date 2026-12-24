@@ -6,8 +6,8 @@
     按需附加参数同步数据库或增量同步立绘缓存：
       .\deploy.ps1              # 日常改前后端：构建 web/dist 并同步代码与前端
       .\deploy.ps1 -WithData    # 更新数据库后：额外同步 SQLite 与头像
-      .\deploy.ps1 -WithIllusts # 增量同步本地新增的 AVIF 立绘缓存
-      .\deploy.ps1 -All         # 首次完整部署：代码 + 前端 + 数据库 + 立绘
+      .\deploy.ps1 -WithIllusts    # 增量同步本地新增的官方原图 PNG 缓存（-WithRawIllusts 等效）
+      .\deploy.ps1 -All            # 完整部署：代码 + 前端 + 数据库 + 官方原图 PNG
 #>
 
 param(
@@ -18,6 +18,7 @@ param(
     [switch]$SkipBuild,
     [switch]$WithData,
     [switch]$WithIllusts,
+    [switch]$WithRawIllusts,
     [switch]$All,
     [switch]$Interactive
 )
@@ -31,8 +32,8 @@ if ($Interactive) {
     Write-Host ""
     Write-Host "  [1] 仅构建前端并同步代码与静态产物（默认，约 3-5 秒）"
     Write-Host "  [2] 额外同步 SQLite 数据库与头像（-WithData）"
-    Write-Host "  [3] 额外增量同步本地立绘缓存（-WithIllusts）"
-    Write-Host "  [4] 完整部署：代码 + 前端 + 数据库 + 立绘（-All）"
+    Write-Host "  [3] 额外增量同步官方原图 PNG 立绘缓存（-WithIllusts，体积较大）"
+    Write-Host "  [4] 完整部署：代码 + 前端 + 数据库 + 官方原图立绘（-All）"
     Write-Host "  [0] 取消退出"
     Write-Host ""
     $choice = (Read-Host "请选择部署模式 [1/2/3/4/0，直接回车默认 1]").Trim()
@@ -53,6 +54,9 @@ if ($Interactive) {
 
 if ($All) {
     $WithData = $true
+    $WithIllusts = $true
+}
+if ($WithRawIllusts) {
     $WithIllusts = $true
 }
 
@@ -144,57 +148,56 @@ print("WAL checkpoint OK:", ", ".join(sys.argv[1:]))
         Write-Host "[3/4] 跳过数据库同步（如需同步请加 -WithData）" -ForegroundColor DarkGray
     }
 
-    # 4. 按需增量同步立绘缓存
+    # 4. 按需增量同步官方原图 PNG 缓存
     if ($WithIllusts) {
-        Write-Host "[4/4] 扫描并增量同步本地立绘缓存..." -ForegroundColor Cyan
-        $illustDir = Join-Path $RepoRoot "data\cache\illusts"
-        if (Test-Path $illustDir) {
-            $remoteListRaw = ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $RemoteHost "mkdir -p $RemoteDir/data/cache/illusts && ls -1 $RemoteDir/data/cache/illusts"
+        Write-Host "[4/4] 扫描并增量同步官方原图 PNG 缓存..." -ForegroundColor Cyan
+        $rawIllustDir = Join-Path $RepoRoot "data\cache\illusts_raw"
+        if (Test-Path $rawIllustDir) {
+            $remoteRawList = ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $RemoteHost "mkdir -p $RemoteDir/data/cache/illusts_raw && ls -1 $RemoteDir/data/cache/illusts_raw"
             if ($LASTEXITCODE -ne 0) {
-                throw "获取远端立绘列表失败"
+                throw "获取远端原图列表失败"
             }
-            $remoteSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-            foreach ($line in $remoteListRaw) {
+            $remoteRawSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+            foreach ($line in $remoteRawList) {
                 $trimmed = "$line".Trim()
                 if ($trimmed) {
-                    [void]$remoteSet.Add($trimmed)
+                    [void]$remoteRawSet.Add($trimmed)
                 }
             }
 
-            $missingRel = New-Object System.Collections.Generic.List[string]
-            Get-ChildItem -Path $illustDir -File -Filter "*.avif" | ForEach-Object {
-                if (-not $remoteSet.Contains($_.Name)) {
-                    $missingRel.Add("data/cache/illusts/$($_.Name)")
+            $missingRawRel = New-Object System.Collections.Generic.List[string]
+            Get-ChildItem -Path $rawIllustDir -File -Filter "*.png" | ForEach-Object {
+                if (-not $remoteRawSet.Contains($_.Name)) {
+                    $missingRawRel.Add("data/cache/illusts_raw/$($_.Name)")
                 }
             }
 
-            if ($missingRel.Count -eq 0) {
-                Write-Host "      远端立绘缓存已是最新，无需上传。" -ForegroundColor Green
+            if ($missingRawRel.Count -eq 0) {
+                Write-Host "      远端官方原图已是最新，无需上传。" -ForegroundColor Green
             }
             else {
-                Write-Host "      需要上传 $($missingRel.Count) 张新增立绘..." -ForegroundColor Yellow
-                $tmpList = [System.IO.Path]::GetTempFileName()
+                Write-Host "      需要上传 $($missingRawRel.Count) 张新增官方原图..." -ForegroundColor Yellow
+                $tmpRawList = [System.IO.Path]::GetTempFileName()
                 try {
                     $utf8NoBom = New-Object System.Text.UTF8Encoding $false
-                    [System.IO.File]::WriteAllLines($tmpList, $missingRel, $utf8NoBom)
-                    # AVIF 已是高压缩格式，直接 tar 传输免去 gzip 额外 CPU 耗时
-                    $illustCmd = "tar.exe -cf - -T ""$tmpList"" | ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $RemoteHost ""tar -xf - -C $RemoteDir"""
-                    cmd.exe /c $illustCmd
+                    [System.IO.File]::WriteAllLines($tmpRawList, $missingRawRel, $utf8NoBom)
+                    $rawCmd = "tar.exe -cf - -T ""$tmpRawList"" | ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $RemoteHost ""tar -xf - -C $RemoteDir"""
+                    cmd.exe /c $rawCmd
                     if ($LASTEXITCODE -ne 0) {
-                        throw "立绘增量同步失败 (exit=$LASTEXITCODE)"
+                        throw "官方原图增量同步失败 (exit=$LASTEXITCODE)"
                     }
                 }
                 finally {
-                    Remove-Item $tmpList -Force -ErrorAction SilentlyContinue
+                    Remove-Item $tmpRawList -Force -ErrorAction SilentlyContinue
                 }
             }
         }
         else {
-            Write-Host "      本地暂无 data/cache/illusts 目录，跳过。" -ForegroundColor DarkGray
+            Write-Host "      本地暂无 data/cache/illusts_raw 目录，跳过。" -ForegroundColor DarkGray
         }
     }
     else {
-        Write-Host "[4/4] 跳过立绘同步（如需同步请加 -WithIllusts）" -ForegroundColor DarkGray
+        Write-Host "[4/4] 跳过官方原图同步（如需同步请加 -WithIllusts）" -ForegroundColor DarkGray
     }
 
     # 5. 重启远端服务并执行健康检查

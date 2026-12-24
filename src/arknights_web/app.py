@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import re
@@ -16,9 +15,15 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
 
-from arknights_db.paths import AVATARS_DIST_DIR, DIST_DIR, ILLUSTS_CACHE_DIR, ROOT_DIR, STORIES_DB_PATH
+from arknights_db.paths import (
+    AVATARS_DIST_DIR,
+    DIST_DIR,
+    ILLUSTS_RAW_CACHE_DIR,
+    ROOT_DIR,
+    STORIES_DB_PATH,
+    VOICES_AUDIO_CACHE_DIR,
+)
 from arknights_web import queries, story_queries
 from arknights_web.db import connect, connect_stories
 
@@ -210,7 +215,9 @@ def search_stories(
 
 
 _PORTRAIT_ID_RE = re.compile(r"^[A-Za-z0-9_+#@.-]{3,120}$")
-_ILLUST_LOCK = threading.Lock()
+_ILLUST_LOCKS_GUARD = threading.Lock()
+_ILLUST_LOCKS: dict[str, threading.Lock] = {}
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 _ILLUST_UA = "ArknightsDBBuilder/1.0 (local-research; Python)"
 _DEFAULT_ILLUST_BASES = (
     "https://cdn.jsdelivr.net/gh/yuanyan3060/ArknightsGameResource@main",
@@ -218,6 +225,37 @@ _DEFAULT_ILLUST_BASES = (
     "https://ghfast.top/https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main",
     "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main",
 )
+
+
+def _get_illust_lock(key: str) -> threading.Lock:
+    with _ILLUST_LOCKS_GUARD:
+        lock = _ILLUST_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _ILLUST_LOCKS[key] = lock
+        return lock
+
+
+def _is_valid_image_bytes(data: bytes) -> bool:
+    if len(data) < 16:
+        return False
+    if data[:8] == _PNG_MAGIC:
+        return True
+    if data[:3] == b"\xff\xd8\xff":
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    return False
+
+
+def _sanitize_download_filename(raw_name: str | None, fallback: str) -> str:
+    candidate = (raw_name or "").replace("\\", "/").split("/")[-1].strip()
+    candidate = re.sub(r'[\r\n\t\x00-\x1f"<>:|?*]+', "_", candidate).strip(" .")
+    if not candidate:
+        candidate = fallback
+    if not candidate.lower().endswith(".png"):
+        candidate = f"{candidate}.png"
+    return candidate[:120]
 
 
 def _get_illust_bases() -> tuple[str, ...]:
@@ -256,44 +294,145 @@ def _fetch_resource(rel_path: str) -> bytes | None:
 
 
 @app.get("/api/illust")
-def operator_illust(id: str = Query(..., min_length=3, max_length=120)) -> FileResponse:
-    """按需拉取干员立绘/时装立绘原图并缓存为轻量 AVIF。"""
+def operator_illust(
+    id: str = Query(..., min_length=3, max_length=120),
+    quality: str | None = Query(None, pattern="^(preview|raw)$"),
+    download: bool = Query(False),
+    filename: str | None = Query(None, max_length=120),
+) -> FileResponse:
+    """按需返回干员立绘/时装官方原样无损原图 (PNG)。保留可选 quality 参数兼容旧链接。"""
+    del quality
     if not _PORTRAIT_ID_RE.fullmatch(id) or ".." in id:
         raise HTTPException(status_code=400, detail="非法的立绘标识")
 
-    ILLUSTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", id) + "_v2.avif"
-    cache_path = ILLUSTS_CACHE_DIR / safe_name
+    safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", id)
+    raw_cache_path = ILLUSTS_RAW_CACHE_DIR / f"{safe_name}.png"
+    lock = _get_illust_lock(safe_name)
 
-    if not cache_path.exists():
-        with _ILLUST_LOCK:
-            if not cache_path.exists():
+    ILLUSTS_RAW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    if not raw_cache_path.exists():
+        with lock:
+            if not raw_cache_path.exists():
                 raw_bytes: bytes | None = None
                 try:
                     raw_bytes = _fetch_resource(f"skin/{urllib.parse.quote(f'{id}b', safe='')}.png")
                     if raw_bytes is None:
                         raw_bytes = _fetch_resource(f"portrait/{urllib.parse.quote(id, safe='')}.png")
                 except Exception as exc:
-                    raise HTTPException(status_code=502, detail=f"拉取立绘失败: {exc}") from exc
+                    raise HTTPException(status_code=502, detail=f"拉取原图失败: {exc}") from exc
 
                 if raw_bytes is None:
                     raise HTTPException(status_code=404, detail=f"未找到立绘资源: {id}")
+                if not _is_valid_image_bytes(raw_bytes):
+                    raise HTTPException(status_code=502, detail=f"上游返回无效图片数据: {id}")
 
-                img = Image.open(io.BytesIO(raw_bytes))
-                if img.mode not in ("RGB", "RGBA"):
-                    img = img.convert("RGBA")
-                # 自动裁去四周纯透明留白，让干员立绘主体自然居中放大
-                bbox = img.getbbox()
-                if bbox:
-                    img = img.crop(bbox)
-                img.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-                tmp_path = cache_path.with_suffix(".tmp.avif")
-                img.save(tmp_path, format="AVIF", quality=80)
+                tmp_path = raw_cache_path.with_suffix(".tmp.png")
+                tmp_path.write_bytes(raw_bytes)
+                tmp_path.replace(raw_cache_path)
+
+    headers = {"Cache-Control": "public, max-age=2592000"}
+    if download:
+        clean_name = _sanitize_download_filename(filename, f"{safe_name}.png")
+        quoted_name = urllib.parse.quote(clean_name, safe="")
+        headers["Content-Disposition"] = f"attachment; filename=\"illust.png\"; filename*=UTF-8''{quoted_name}"
+    return FileResponse(raw_cache_path, media_type="image/png", headers=headers)
+
+
+_VOICE_FOLDER_RE = re.compile(r"^(voice_cn|voice|voice_en|voice_kr|voice_custom)$")
+_VOICE_WORD_KEY_RE = re.compile(r"^[A-Za-z0-9_#]{3,90}$")
+_VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_]{2,40}$")
+_VOICE_LOCKS_GUARD = threading.Lock()
+_VOICE_LOCKS: dict[str, threading.Lock] = {}
+_DEFAULT_VOICE_BASES = ("https://torappu.prts.wiki/assets/audio",)
+
+
+def _get_voice_lock(key: str) -> threading.Lock:
+    with _VOICE_LOCKS_GUARD:
+        lock = _VOICE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _VOICE_LOCKS[key] = lock
+        return lock
+
+
+def _get_voice_bases() -> tuple[str, ...]:
+    raw = os.environ.get("ARKNIGHTS_VOICE_BASES", "").strip()
+    if raw:
+        bases = tuple(b.strip().rstrip("/") for b in raw.split(",") if b.strip())
+        if bases:
+            return bases
+    return _DEFAULT_VOICE_BASES
+
+
+def _is_valid_audio_bytes(data: bytes) -> bool:
+    if len(data) < 256:
+        return False
+    if data[:3] == b"ID3":
+        return True
+    if data[0] == 0xFF and (data[1] & 0xE0) == 0xE0:
+        return True
+    if data[:4] == b"OggS":
+        return True
+    if data[:4] == b"RIFF":
+        return True
+    return False
+
+
+def _fetch_voice_bytes(rel_path: str) -> bytes | None:
+    last_exc: Exception | None = None
+    for base in _get_voice_bases():
+        url = f"{base}/{rel_path.lstrip('/')}"
+        try:
+            return _fetch_bytes(url, timeout=15)
+        except Exception as exc:
+            last_exc = exc
+            continue
+    if last_exc is not None:
+        raise last_exc
+    return None
+
+
+@app.get("/api/voice")
+def operator_voice_audio(
+    folder: str = Query(..., min_length=4, max_length=20),
+    word_key: str = Query(..., min_length=3, max_length=90),
+    voice_id: str = Query(..., min_length=2, max_length=40),
+) -> FileResponse:
+    """按需代理并缓存干员语音 MP3（FileResponse 原生支持 HTTP Range 拖动进度条）。"""
+    if not _VOICE_FOLDER_RE.fullmatch(folder):
+        raise HTTPException(status_code=400, detail="非法的语音目录标识")
+    if not _VOICE_WORD_KEY_RE.fullmatch(word_key) or ".." in word_key:
+        raise HTTPException(status_code=400, detail="非法的语音包标识")
+    if not _VOICE_ID_RE.fullmatch(voice_id) or ".." in voice_id:
+        raise HTTPException(status_code=400, detail="非法的语音编号")
+
+    norm_key = word_key.lower().replace("#", "__")
+    norm_vid = voice_id.lower()
+    cache_path = VOICES_AUDIO_CACHE_DIR / folder / norm_key / f"{norm_vid}.mp3"
+    lock = _get_voice_lock(f"{folder}:{norm_key}:{norm_vid}")
+
+    if not cache_path.exists():
+        with lock:
+            if not cache_path.exists():
+                rel_path = f"{folder}/{norm_key}/{norm_vid}.mp3"
+                try:
+                    raw_bytes = _fetch_voice_bytes(rel_path)
+                except Exception as exc:
+                    raise HTTPException(status_code=502, detail=f"拉取语音资源失败: {exc}") from exc
+
+                if raw_bytes is None:
+                    raise HTTPException(status_code=404, detail=f"未找到对应语音音频: {rel_path}")
+                if not _is_valid_audio_bytes(raw_bytes):
+                    raise HTTPException(status_code=502, detail=f"上游返回无效音频数据: {rel_path}")
+
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp_path = cache_path.with_suffix(".tmp.mp3")
+                tmp_path.write_bytes(raw_bytes)
                 tmp_path.replace(cache_path)
 
     return FileResponse(
         cache_path,
-        media_type="image/avif",
+        media_type="audio/mpeg",
         headers={"Cache-Control": "public, max-age=2592000"},
     )
 

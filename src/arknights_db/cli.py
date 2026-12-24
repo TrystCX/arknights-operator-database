@@ -10,9 +10,17 @@ import sys
 from arknights_db.build.export_avatars import export_avatars
 from arknights_db.build.export_json import export_json_bundle
 from arknights_db.build.export_sqlite import export_sqlite
+from arknights_db.build.illust_focus import (
+    collect_portrait_ids,
+    compute_focus_map,
+    fetch_portraits,
+    fetch_raw_illusts,
+    render_focus_samples,
+)
 from arknights_db.build.merge import build_unified_dataset
 from arknights_db.build.stories import build_stories_database
 from arknights_db.build.timeline import build_timeline_events
+from arknights_db.build.upgrade_raw_prts import upgrade_raw_from_prts
 from arknights_db.build.validate import generate_alias_audit_report, generate_quality_report
 from arknights_db.fetch.avatars import fetch_avatars
 from arknights_db.fetch.gamedata import fetch_gamedata
@@ -80,6 +88,14 @@ def cmd_validate(dataset: dict | None = None) -> None:
     print(f"[validate] 质检报告已生成: {report_path} (基准样例校验={'通过' if ok else '存在差异'})")
 
 
+def cmd_upgrade_raw(workers: int = 6, dry_run: bool = False) -> None:
+    report = upgrade_raw_from_prts(workers=workers, dry_run=dry_run)
+    if dry_run:
+        print(f"[prts-upgrade] Dry-Run 统计：待升级 {report['candidates']} 张，净增约 {report['estimated_delta_mb']} MB")
+        for row in report["sample"][:10]:
+            print(f"  - {row['code_name']} ({row['label']}): {row['local']} -> {row['prts']} [{row['prts_file']}]")
+
+
 def cmd_query(sql: str) -> None:
     db_path = DIST_DIR / "arknights.sqlite"
     conn = sqlite3.connect(str(db_path))
@@ -92,6 +108,25 @@ def cmd_query(sql: str) -> None:
             print(" | ".join(str(x) for x in row))
     finally:
         conn.close()
+
+
+def cmd_focus(
+    with_raw: bool = False,
+    force: bool = False,
+    retry_low: bool = False,
+    sample_image: str | None = None,
+    workers: int = 8,
+) -> None:
+    from pathlib import Path
+
+    pids = collect_portrait_ids()
+    print(f"[focus] 从数据库收集到 {len(pids)} 个唯一 portrait_id")
+    fetch_portraits(pids, force=force, workers=workers)
+    if with_raw:
+        fetch_raw_illusts(pids, force=force, workers=workers)
+    compute_focus_map(pids, force=force, retry_low=retry_low, workers=max(1, min(workers, 6)))
+    if sample_image:
+        render_focus_samples(Path(sample_image))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,6 +143,17 @@ def main(argv: list[str] | None = None) -> int:
     p_all = sub.add_parser("all", help="依次执行 fetch -> build -> validate")
     p_all.add_argument("--force-prts", action="store_true", help="强制刷新 PRTS 缓存")
 
+    p_focus = sub.add_parser("focus", help="拉取官方 portrait/原图 并预计算立绘半身锚点")
+    p_focus.add_argument("--with-raw", action="store_true", help="同步全量拉取官方原图 PNG 到 data/cache/illusts_raw/")
+    p_focus.add_argument("--force", action="store_true", help="强制重新拉取与重算全部锚点")
+    p_focus.add_argument("--retry-low", action="store_true", help="仅重算低于阈值或缺失的立绘锚点")
+    p_focus.add_argument("--sample-image", default=None, help="输出抽样校验拼图路径")
+    p_focus.add_argument("--workers", type=int, default=8, help="下载并发数（默认 8）")
+
+    p_upgrade = sub.add_parser("upgrade-raw", help="从 PRTS Wiki 无损升级本地低分辨率立绘原图")
+    p_upgrade.add_argument("--workers", type=int, default=6, help="PRTS 下载并发数（默认 6）")
+    p_upgrade.add_argument("--dry-run", action="store_true", help="仅统计待升级清单与体积，不下载")
+
     p_query = sub.add_parser("query", help="对 dist/arknights.sqlite 执行 SQL 查询")
     p_query.add_argument("sql", help="SQL 查询语句")
 
@@ -122,6 +168,16 @@ def main(argv: list[str] | None = None) -> int:
         cmd_fetch(force_prts=args.force_prts)
         ds = cmd_build()
         cmd_validate(ds)
+    elif args.command == "focus":
+        cmd_focus(
+            with_raw=args.with_raw,
+            force=args.force,
+            retry_low=args.retry_low,
+            sample_image=args.sample_image,
+            workers=args.workers,
+        )
+    elif args.command == "upgrade-raw":
+        cmd_upgrade_raw(workers=args.workers, dry_run=args.dry_run)
     elif args.command == "query":
         cmd_query(args.sql)
     return 0

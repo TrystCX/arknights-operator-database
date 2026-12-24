@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { loadOperatorsSWR } from '../api/cache'
 import { api, avatarUrl } from '../api/client'
-import type { VoiceHit, VoiceTitleFacet } from '../api/types'
+import type { OperatorLite, VoiceHit, VoiceTitleFacet } from '../api/types'
+import { OperatorQuickSuggest, TargetedOperatorBanner } from '../components/OperatorQuickSuggest'
 import { RhineCollapse } from '../components/RhineMotion'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 
@@ -82,6 +84,10 @@ function VoiceHitCard({ hit }: { hit: VoiceHit }) {
   const [variantsOpen, setVariantsOpen] = useState(false)
   const src = avatarUrl(hit.avatar_path)
   const variants = hit.variants ?? []
+  const listenParams = new URLSearchParams({ tab: 'voices' })
+  if (hit.voice_id) listenParams.set('voice', hit.voice_id)
+  if (hit.voice_title) listenParams.set('voice_title', hit.voice_title)
+  const listenTo = `/operator/${encodeURIComponent(hit.char_id)}?${listenParams.toString()}`
 
   return (
     <article className="voice-hit-card">
@@ -98,16 +104,21 @@ function VoiceHitCard({ hit }: { hit: VoiceHit }) {
             {hit.code_name}
           </Link>
           <span className="voice-hit-title">{hit.voice_title}</span>
-          {variants.length > 0 && (
-            <button
-              type="button"
-              className="voice-variant-toggle"
-              aria-expanded={variantsOpen}
-              onClick={() => setVariantsOpen((v) => !v)}
-            >
-              {variantsOpen ? '收起变体' : `另有 ${variants.length} 条方言/时装语音 ${'▸'}`}
-            </button>
-          )}
+          <div className="voice-hit-actions">
+            <Link to={listenTo} className="voice-listen-link" title="跳转到该干员详情页试听这句语音">
+              去听这句 ↗
+            </Link>
+            {variants.length > 0 && (
+              <button
+                type="button"
+                className="voice-variant-toggle"
+                aria-expanded={variantsOpen}
+                onClick={() => setVariantsOpen((v) => !v)}
+              >
+                {variantsOpen ? '收起变体' : `另有 ${variants.length} 条方言/时装语音 ${'▸'}`}
+              </button>
+            )}
+          </div>
         </div>
         <p className="voice-hit-text">
           <HighlightText text={hit.text} />
@@ -128,14 +139,20 @@ function VoiceHitCard({ hit }: { hit: VoiceHit }) {
 }
 
 export function VoiceSearchPage() {
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const initialQ = params.get('q') ?? ''
+  const initialOp = params.get('op') ?? ''
   const initialTitles = parseTitlesFromParams(params)
 
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const [ops, setOps] = useState<OperatorLite[]>([])
   const [input, setInput] = useState(initialQ)
   const [query, setQuery] = useState(initialQ)
+  const [charId, setCharId] = useState(initialOp)
   const [selectedTitles, setSelectedTitles] = useState<string[]>(initialTitles)
   const [filterOpen, setFilterOpen] = useState(initialTitles.length > 0)
+  const [inputFocused, setInputFocused] = useState(false)
 
   const [titleFacets, setTitleFacets] = useState<VoiceTitleFacet[]>([])
   const [items, setItems] = useState<VoiceHit[]>([])
@@ -143,15 +160,33 @@ export function VoiceSearchPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const hasActiveFilter = Boolean(query) || selectedTitles.length > 0
+  const selectedOp = useMemo(
+    () => (charId ? ops.find((o) => o.char_id === charId) ?? null : null),
+    [ops, charId],
+  )
+
+  const hasActiveFilter = Boolean(query) || selectedTitles.length > 0 || Boolean(charId)
 
   useDocumentTitle(
-    query
-      ? `语音「${query}」· 语音全文检索`
-      : selectedTitles.length > 0
-        ? `语音类型（${selectedTitles.join(' / ')}）· 语音全文检索`
-        : '语音全文检索',
+    selectedOp
+      ? `${selectedOp.code_name} 语音检索`
+      : query
+        ? `语音「${query}」· 语音全文检索`
+        : selectedTitles.length > 0
+          ? `语音类型（${selectedTitles.join(' / ')}）· 语音全文检索`
+          : '语音全文检索',
   )
+
+  // 加载全量轻量干员表（支持代号/英文名/社区昵称定向建议）
+  useEffect(() => {
+    let alive = true
+    loadOperatorsSWR((data) => {
+      if (alive) setOps(data)
+    }).catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
 
   // 加载全量语音类型分面
   useEffect(() => {
@@ -165,21 +200,22 @@ export function VoiceSearchPage() {
     return () => ac.abort()
   }, [])
 
-  // 300ms 防抖同步查询词与语音类型到 URL
+  // 300ms 防抖同步查询词、定向干员与语音类型到 URL
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const trimmed = input.trim()
       setQuery(trimmed)
       const next: Record<string, string> = {}
       if (trimmed) next.q = trimmed
+      if (charId) next.op = charId
       if (selectedTitles.length > 0) next.voice_title = selectedTitles.join(',')
       setParams(next, { replace: true })
     }, 300)
     return () => window.clearTimeout(timer)
-  }, [input, selectedTitles, setParams])
+  }, [input, charId, selectedTitles, setParams])
 
   useEffect(() => {
-    if (!query && selectedTitles.length === 0) {
+    if (!query && selectedTitles.length === 0 && !charId) {
       setItems([])
       setTotal(0)
       setError(null)
@@ -189,7 +225,7 @@ export function VoiceSearchPage() {
     setLoading(true)
     setError(null)
     api
-      .searchVoices({ q: query, voiceTitles: selectedTitles, offset: 0 }, ac.signal)
+      .searchVoices({ q: query, voiceTitles: selectedTitles, charId: charId || undefined, offset: 0 }, ac.signal)
       .then((res) => {
         setItems(res.items)
         setTotal(res.total)
@@ -200,7 +236,7 @@ export function VoiceSearchPage() {
       })
       .finally(() => setLoading(false))
     return () => ac.abort()
-  }, [query, selectedTitles])
+  }, [query, selectedTitles, charId])
 
   const facetMap = useMemo(() => {
     const m = new Map<string, VoiceTitleFacet>()
@@ -235,12 +271,31 @@ export function VoiceSearchPage() {
     if (loading || items.length >= total) return
     setLoading(true)
     api
-      .searchVoices({ q: query, voiceTitles: selectedTitles, offset: items.length })
+      .searchVoices({ q: query, voiceTitles: selectedTitles, charId: charId || undefined, offset: items.length })
       .then((res) => {
         setItems((prev) => [...prev, ...res.items])
         setTotal(res.total)
       })
       .finally(() => setLoading(false))
+  }
+
+  const handleSelectOperator = (op: OperatorLite) => {
+    setCharId(op.char_id)
+    setInput('')
+    setQuery('')
+    setInputFocused(false)
+    inputRef.current?.blur()
+    const next: Record<string, string> = { op: op.char_id }
+    if (selectedTitles.length > 0) next.voice_title = selectedTitles.join(',')
+    setParams(next, { replace: true })
+  }
+
+  const handleClearOperator = () => {
+    setCharId('')
+    const next: Record<string, string> = {}
+    if (query) next.q = query
+    if (selectedTitles.length > 0) next.voice_title = selectedTitles.join(',')
+    setParams(next, { replace: true })
   }
 
   return (
@@ -249,19 +304,46 @@ export function VoiceSearchPage() {
         <div className="rhine-kicker mono">SCIEN // AUDIO TELEMETRY</div>
         <h1>全干员语音全文检索</h1>
         <div className="rl-callout-rule" aria-hidden="true" />
-        <p>直连本地 SQLite FTS5 全文索引，跨全部 443 条干员记录检索语音原句并支持按语音类型筛选。</p>
+        <p>直连本地 SQLite FTS5 全文索引，支持关键词检索、干员昵称定向搜索（如「小羊」「42」「水陈」）及语音类型筛选。</p>
       </header>
 
       <div className="voices-search-row">
-        <input
-          type="search"
-          className="search-input"
-          placeholder="输入语音关键词（可选，如「罗德岛」「源石」「博士」），或展开下方语音类型筛选…"
-          aria-label="语音关键词"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-        />
+        <div className="op-suggest-anchor">
+          <input
+            ref={inputRef}
+            type="search"
+            className="search-input"
+            placeholder={
+              selectedOp
+                ? `在「${selectedOp.code_name}」的语音中检索关键词（留空浏览全部）…`
+                : '输入台词关键词，或输入干员名/昵称（如「小羊」「叔叔」「EW」）定向搜索…'
+            }
+            aria-label="语音关键词或干员昵称"
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value)
+              setInputFocused(true)
+            }}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
+          />
+          <OperatorQuickSuggest
+            ops={ops}
+            query={input}
+            selectedOp={selectedOp}
+            mode="voice"
+            inputRef={inputRef}
+            isFocused={inputFocused}
+            onDismiss={() => setInputFocused(false)}
+            onSelectOperator={handleSelectOperator}
+            onJumpDirect={(op) => navigate(`/operator/${encodeURIComponent(op.char_id)}?tab=voices`)}
+          />
+        </div>
       </div>
+
+      {selectedOp && (
+        <TargetedOperatorBanner op={selectedOp} mode="voice" onClear={handleClearOperator} />
+      )}
 
       {/* 默认收折的语音类型筛选面板 */}
       <section className={`voice-type-drawer${filterOpen ? ' is-open' : ''}${selectedTitles.length > 0 ? ' has-active' : ''}`}>
@@ -328,7 +410,7 @@ export function VoiceSearchPage() {
             '正在检索…'
           ) : (
             <>
-              命中 <strong className="num search-summary-total">{total}</strong> 位干员语音
+              命中 <strong className="num search-summary-total">{total}</strong> 条语音记录
             </>
           )}
         </div>
@@ -336,7 +418,7 @@ export function VoiceSearchPage() {
 
       {!hasActiveFilter && (
         <div className="empty-box">
-          <span className="mono">[SYS_STANDBY]</span> 输入关键词，或点击上方「按语音类型筛选」选择「新年祝福」「生日」等类型直接浏览。
+          <span className="mono">[SYS_STANDBY]</span> 输入关键词或干员昵称（如「小羊」「42」「叔叔」），也可展开下方「按语音类型筛选」。
         </div>
       )}
 

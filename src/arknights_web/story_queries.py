@@ -2,10 +2,47 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections import defaultdict
 
+from arknights_db.paths import STORY_GROUP_ALIASES_PATH
+
 DOCTOR_AVATAR_PATH = "avatars/doctor.avif"
+
+_GROUP_ALIAS_CACHE_KEY: tuple[int, int] | None = None
+_GROUP_ALIAS_CACHE_MAP: dict[str, list[str]] = {}
+
+
+def _load_story_group_aliases() -> dict[str, list[str]]:
+    """按文件 stat 热加载 overrides/story_group_aliases.json。"""
+    global _GROUP_ALIAS_CACHE_KEY, _GROUP_ALIAS_CACHE_MAP
+    if not STORY_GROUP_ALIASES_PATH.exists():
+        _GROUP_ALIAS_CACHE_KEY = None
+        _GROUP_ALIAS_CACHE_MAP = {}
+        return _GROUP_ALIAS_CACHE_MAP
+
+    st = STORY_GROUP_ALIASES_PATH.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    if _GROUP_ALIAS_CACHE_KEY == key:
+        return _GROUP_ALIAS_CACHE_MAP
+
+    try:
+        raw = json.loads(STORY_GROUP_ALIASES_PATH.read_text(encoding="utf-8"))
+        ga = raw.get("group_aliases") or {}
+        cleaned: dict[str, list[str]] = {}
+        if isinstance(ga, dict):
+            for gid, aliases in ga.items():
+                if not isinstance(aliases, list):
+                    continue
+                vals = [str(a).strip() for a in aliases if str(a).strip()]
+                if vals:
+                    cleaned[str(gid)] = vals
+        _GROUP_ALIAS_CACHE_MAP = cleaned
+        _GROUP_ALIAS_CACHE_KEY = key
+    except Exception:
+        return _GROUP_ALIAS_CACHE_MAP
+    return _GROUP_ALIAS_CACHE_MAP
 
 
 def _resolve_avatar_path(line_type: str, speaker: str | None, pinfo: dict | None) -> str | None:
@@ -58,22 +95,19 @@ def list_story_groups(
     entry_type: str | None = None,
     q: str | None = None,
 ) -> list[dict]:
-    """返回剧情合集目录（按类型与时间排序）及其下属场次摘要。"""
+    """返回剧情合集目录（支持按类型、合集名、别名及下属关卡编号/标题筛选）。"""
     clauses = []
     args: list = []
     if entry_type:
         clauses.append("entry_type = ?")
         args.append(entry_type)
-    if q and q.strip():
-        clauses.append("group_name LIKE ?")
-        args.append(f"%{q.strip()}%")
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
     groups = [
         dict(r)
         for r in story_conn.execute(
             f"SELECT group_id, group_name, entry_type, start_time, story_count "
-            f"FROM story_groups {where} ORDER BY start_time DESC, group_id ASC LIMIT 200",
+            f"FROM story_groups {where} ORDER BY start_time DESC, group_id ASC",
             args,
         )
     ]
@@ -90,15 +124,212 @@ def list_story_groups(
     ):
         stages_by_group[r["group_id"]].append(dict(r))
 
+    kw = (q or "").strip().lower()
+    if not kw:
+        out = groups[:200]
+        for g in out:
+            g["stories"] = stages_by_group.get(g["group_id"], [])
+        return out
+
+    aliases_map = _load_story_group_aliases()
+    matched: list[dict] = []
     for g in groups:
-        g["stories"] = stages_by_group.get(g["group_id"], [])
-    return groups
+        gid = g["group_id"]
+        gname = g["group_name"]
+        g_aliases = aliases_map.get(gid) or []
+        stories = stages_by_group.get(gid, [])
+
+        hit_alias = next((a for a in g_aliases if kw in a.lower()), None)
+        hit_name = kw in gname.lower()
+        hit_stage = any(
+            kw in (st.get("story_code") or "").lower()
+            or kw in (st.get("story_name") or "").lower()
+            or kw in f"{st.get('story_code') or ''} {st.get('story_name') or ''}".lower()
+            for st in stories
+        )
+        if hit_name or hit_alias or hit_stage:
+            item = dict(g)
+            item["stories"] = stories
+            if hit_alias and not hit_name:
+                item["matched_alias"] = hit_alias
+            matched.append(item)
+            if len(matched) >= 200:
+                break
+    return matched
 
 
 def _mark_keyword(text: str, kw: str) -> str:
-    if not kw:
+    if not kw or not text:
         return text
     return text.replace(kw, f"\u0001{kw}\u0002")
+
+
+def _match_story_groups_and_stages(
+    story_conn: sqlite3.Connection,
+    q: str,
+    entry_type: str | None = None,
+    person_filter: str | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """检索剧情合集标题/别名与单场关卡代号/标题（供全局综合检索展示）。"""
+    kw = q.strip().lower()
+    if not kw:
+        return [], []
+
+    aliases_map = _load_story_group_aliases()
+    group_clauses: list[str] = []
+    group_args: list = []
+    if entry_type:
+        group_clauses.append("g.entry_type = ?")
+        group_args.append(entry_type)
+    if person_filter:
+        group_clauses.append(
+            "EXISTS (SELECT 1 FROM story_character_appearances a WHERE a.group_id = g.group_id AND a.person_id = ?)"
+        )
+        group_args.append(person_filter)
+    g_where = f"WHERE {' AND '.join(group_clauses)}" if group_clauses else ""
+
+    all_groups = story_conn.execute(
+        f"SELECT g.group_id, g.group_name, g.entry_type, g.start_time, g.story_count "
+        f"FROM story_groups g {g_where} ORDER BY g.start_time DESC, g.group_id ASC",
+        group_args,
+    ).fetchall()
+
+    scored_groups: list[tuple[int, dict]] = []
+    for gr in all_groups:
+        gid = gr["group_id"]
+        gname = gr["group_name"]
+        gname_low = gname.lower()
+        g_aliases = aliases_map.get(gid) or []
+        score = 0
+        matched_alias: str | None = None
+
+        if gname_low == kw:
+            score = 100
+        elif gname_low.startswith(kw):
+            score = 85
+        elif kw in gname_low:
+            score = 70
+
+        for alias in g_aliases:
+            al_low = alias.lower()
+            cand_score = 95 if al_low == kw else (80 if al_low.startswith(kw) else (60 if kw in al_low else 0))
+            if cand_score > score:
+                score = cand_score
+                matched_alias = alias
+            elif cand_score > 0 and matched_alias is None and score <= 70:
+                matched_alias = alias
+
+        if score > 0:
+            scored_groups.append(
+                (
+                    score,
+                    {
+                        "group_id": gid,
+                        "group_name": gname,
+                        "entry_type": gr["entry_type"],
+                        "start_time": gr["start_time"],
+                        "story_count": gr["story_count"],
+                        "matched_alias": matched_alias,
+                    },
+                )
+            )
+
+    scored_groups.sort(key=lambda x: (-x[0], -x[1]["start_time"], x[1]["group_id"]))
+    matched_groups = [x[1] for x in scored_groups[:12]]
+    if matched_groups:
+        mgids = [g["group_id"] for g in matched_groups]
+        ph = ",".join("?" for _ in mgids)
+        stages_map: dict[str, list[dict]] = defaultdict(list)
+        for sr in story_conn.execute(
+            f"SELECT story_id, group_id, story_code, story_name, avg_tag, line_count "
+            f"FROM stories WHERE group_id IN ({ph}) ORDER BY sort_order ASC",
+            mgids,
+        ):
+            stages_map[sr["group_id"]].append(
+                {
+                    "story_id": sr["story_id"],
+                    "story_code": sr["story_code"],
+                    "story_name": sr["story_name"],
+                    "avg_tag": sr["avg_tag"],
+                    "line_count": sr["line_count"],
+                }
+            )
+        for g in matched_groups:
+            g["stories"] = stages_map.get(g["group_id"], [])
+
+    # 单场关卡代号 / 标题匹配
+    st_clauses: list[str] = []
+    st_args: list = []
+    if entry_type:
+        st_clauses.append("s.entry_type = ?")
+        st_args.append(entry_type)
+    if person_filter:
+        st_clauses.append(
+            "EXISTS (SELECT 1 FROM story_character_appearances a WHERE a.story_id = s.story_id AND a.person_id = ?)"
+        )
+        st_args.append(person_filter)
+    st_where = f"WHERE {' AND '.join(st_clauses)}" if st_clauses else ""
+
+    all_stages = story_conn.execute(
+        f"SELECT s.story_id, s.group_id, s.group_name, s.entry_type, s.story_code, s.story_name, s.avg_tag, s.line_count "
+        f"FROM stories s {st_where}",
+        st_args,
+    ).fetchall()
+
+    scored_stages: list[tuple[int, dict]] = []
+    for sr in all_stages:
+        code = sr["story_code"] or ""
+        name = sr["story_name"] or ""
+        avg_tag = sr["avg_tag"] or ""
+        code_low = code.lower()
+        name_low = name.lower()
+        combo_low = f"{code_low} {name_low}".strip()
+
+        score = 0
+        match_source = "title"
+        if code_low and code_low == kw:
+            score = 100
+            match_source = "code"
+        elif code_low and code_low.startswith(kw):
+            score = 88
+            match_source = "code"
+        elif name_low and name_low == kw:
+            score = 92
+            match_source = "title"
+        elif name_low and name_low.startswith(kw):
+            score = 78
+            match_source = "title"
+        elif code_low and kw in code_low:
+            score = 72
+            match_source = "code"
+        elif name_low and kw in name_low:
+            score = 65
+            match_source = "title"
+        elif kw in combo_low or (avg_tag and kw in avg_tag.lower()):
+            score = 50
+            match_source = "title"
+
+        if score > 0:
+            scored_stages.append(
+                (
+                    score,
+                    {
+                        "story_id": sr["story_id"],
+                        "group_id": sr["group_id"],
+                        "group_name": sr["group_name"],
+                        "entry_type": sr["entry_type"],
+                        "story_code": code,
+                        "story_name": name,
+                        "avg_tag": avg_tag,
+                        "line_count": sr["line_count"],
+                        "match_source": match_source,
+                    },
+                )
+            )
+
+    scored_stages.sort(key=lambda x: (-x[0], x[1]["story_code"], x[1]["story_id"]))
+    matched_stories = [x[1] for x in scored_stages[:20]]
+    return matched_groups, matched_stories
 
 
 def search_stories(
@@ -110,10 +341,10 @@ def search_stories(
     limit: int = 20,
     offset: int = 0,
 ) -> dict:
-    """全剧情关键词检索：返回命中行及前后各 2 条上下文对话、所属章节/活动与说话人头像。"""
+    """全剧情综合检索：覆盖合集标题/别名、关卡代号/标题、说话人与对话/旁白正文。"""
     q = q.strip()
     if not q:
-        return {"total": 0, "items": []}
+        return {"total": 0, "items": [], "matched_groups": [], "matched_stories": []}
 
     # 将筛选的 char_id 归一化为角色本体 person_id（确保异格/本体同人检索）
     person_filter: str | None = None
@@ -127,6 +358,16 @@ def search_stories(
         else:
             person_filter = char_id
 
+    matched_groups: list[dict] = []
+    matched_stories: list[dict] = []
+    if offset == 0:
+        matched_groups, matched_stories = _match_story_groups_and_stages(
+            story_conn,
+            q,
+            entry_type=entry_type,
+            person_filter=person_filter,
+        )
+
     extra_clauses: list[str] = []
     extra_args: list = []
     if entry_type:
@@ -138,7 +379,8 @@ def search_stories(
     extra_sql = (" AND " + " AND ".join(extra_clauses)) if extra_clauses else ""
 
     if len(q) >= 3:
-        phrase = 'text : "' + q.replace('"', '""') + '"'
+        escaped_q = q.replace('"', '""')
+        phrase = f'(text : "{escaped_q}" OR speaker : "{escaped_q}")'
         from_sql = (
             "FROM story_lines_fts f "
             "JOIN story_lines l ON l.story_id = f.story_id AND l.line_no = f.line_no "
@@ -158,9 +400,9 @@ def search_stories(
         from_sql = (
             "FROM story_lines l "
             "JOIN stories s ON s.story_id = l.story_id "
-            f"WHERE l.text LIKE ? ESCAPE '\\'{extra_sql}"
+            f"WHERE (l.text LIKE ? ESCAPE '\\' OR COALESCE(l.speaker, '') LIKE ? ESCAPE '\\'){extra_sql}"
         )
-        base_args = [like, *extra_args]
+        base_args = [like, like, *extra_args]
         total = story_conn.execute(f"SELECT COUNT(*) {from_sql}", base_args).fetchone()[0]
         hits = story_conn.execute(
             f"SELECT l.story_id, l.line_no, l.line_type, l.speaker, l.person_id, l.text, "
@@ -189,7 +431,7 @@ def search_stories(
                 {
                     "line_no": c["line_no"],
                     "line_type": c["line_type"],
-                    "speaker": c["speaker"],
+                    "speaker": _mark_keyword(c["speaker"], q) if (is_hit and c["speaker"]) else c["speaker"],
                     "person_id": c["person_id"],
                     "char_id": pinfo["char_id"] if pinfo else None,
                     "code_name": pinfo["code_name"] if pinfo else None,
@@ -213,7 +455,12 @@ def search_stories(
             }
         )
 
-    return {"total": total, "items": items}
+    return {
+        "total": total,
+        "items": items,
+        "matched_groups": matched_groups,
+        "matched_stories": matched_stories,
+    }
 
 
 def get_story_reader(

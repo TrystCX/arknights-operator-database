@@ -7,7 +7,13 @@ import sqlite3
 import unittest
 
 from arknights_db.parse.combat_mechanics import infer_combat_mechanics, load_combat_overrides
-from arknights_db.parse.core import compute_max_stats, parse_rarity_num
+from arknights_db.parse.core import (
+    compute_max_stats,
+    format_rich_description,
+    parse_modules,
+    parse_rarity_num,
+    parse_talents,
+)
 from arknights_db.parse.profile import (
     classify_arts_special_type,
     normalize_birthday,
@@ -182,6 +188,120 @@ class TestUnitParsers(unittest.TestCase):
         r3 = infer_combat_mechanics(chen_core, overrides)
         self.assertEqual(r3["damage_types"], ["物理伤害", "法术伤害"])
         self.assertEqual(r3["anti_air_type"], "条件对空索敌")
+
+    def test_rich_description_and_hidden_talents_filtered(self) -> None:
+        rich = format_rich_description(
+            "技能造成<@ba.vup>{scale:0%}</>伤害并附带<$ba.stun>晕眩</>",
+            [{"key": "scale", "value": 1.2}],
+        )
+        self.assertEqual(rich, "技能造成[[vup|120%]]伤害并附带[[kw|晕眩]]")
+
+        mock_raw = {
+            "talents": [
+                {
+                    "candidates": [
+                        {
+                            "name": "主天赋",
+                            "description": "攻击+{atk:0%}",
+                            "blackboard": [{"key": "atk", "value": 0.1}],
+                            "unlockCondition": {"phase": "PHASE_1", "level": 1},
+                            "requiredPotentialRank": 0,
+                            "isHideTalent": False,
+                        }
+                    ]
+                },
+                {
+                    "candidates": [
+                        {
+                            "name": None,
+                            "description": None,
+                            "unlockCondition": {"phase": "PHASE_0", "level": 1},
+                            "requiredPotentialRank": 0,
+                            "isHideTalent": True,
+                        }
+                    ]
+                },
+            ]
+        }
+        talents = parse_talents(mock_raw)
+        self.assertEqual(len(talents), 1)
+        self.assertEqual(talents[0]["slot"], 0)
+        self.assertEqual(talents[0]["description"], "攻击+10%")
+
+    def test_parse_modules_captures_range_and_filters_tokens(self) -> None:
+        uniequip = {
+            "charEquip": {"char_test": ["uniequip_001_test", "uniequip_002_test"]},
+            "equipDict": {
+                "uniequip_001_test": {"type": "INITIAL"},
+                "uniequip_002_test": {
+                    "type": "ADVANCED",
+                    "uniEquipName": "测试模组",
+                    "typeName1": "CHA",
+                    "typeName2": "D",
+                    "equipShiningColor": "red",
+                    "isSpecialEquip": False,
+                    "unlockEvolvePhase": "PHASE_2",
+                    "unlockLevel": 60,
+                    "missionList": ["m1"],
+                    "uniEquipDesc": "测试故事背景",
+                },
+            },
+            "missionList": {"m1": {"desc": "完成<@ba.kw>测试</>任务"}},
+        }
+        battle_eq = {
+            "uniequip_002_test": {
+                "phases": [
+                    {
+                        "equipLevel": 1,
+                        "attributeBlackboard": [{"key": "atk", "value": 50.0}],
+                        "parts": [
+                            {
+                                "isToken": False,
+                                "overrideTraitDataBundle": {
+                                    "candidates": [
+                                        {
+                                            "additionalDescription": "攻击范围扩大",
+                                            "requiredPotentialRank": 0,
+                                            "blackboard": [],
+                                        }
+                                    ]
+                                },
+                                "addOrOverrideTalentDataBundle": {
+                                    "candidates": [
+                                        {
+                                            "displayRangeId": True,
+                                            "rangeId": "y-3",
+                                            "isHideTalent": True,
+                                            "upgradeDescription": "",
+                                        }
+                                    ]
+                                },
+                            },
+                            {
+                                "isToken": True,
+                                "overrideTraitDataBundle": {
+                                    "candidates": [
+                                        {
+                                            "additionalDescription": "召唤物镜像重复",
+                                            "requiredPotentialRank": 0,
+                                            "blackboard": [],
+                                        }
+                                    ]
+                                },
+                            },
+                        ],
+                    }
+                ]
+            }
+        }
+        mods, used_ranges = parse_modules("char_test", uniequip, battle_eq)
+        self.assertEqual(len(mods), 1)
+        self.assertEqual(mods[0]["type_name"], "CHA-Δ")
+        self.assertEqual(mods[0]["missions"], ["完成测试任务"])
+        self.assertEqual(mods[0]["stages"][0]["attributes"], {"atk": 50})
+        self.assertEqual(mods[0]["stages"][0]["range_override_id"], "y-3")
+        self.assertEqual(len(mods[0]["stages"][0]["trait_effects"]), 1)
+        self.assertIn("y-3", used_ranges)
 
 
 class TestBuiltArtifacts(unittest.TestCase):

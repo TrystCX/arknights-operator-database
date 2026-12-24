@@ -125,8 +125,8 @@ class TestWebQueries(unittest.TestCase):
         self.assertIn("费斯特", lite_by_id["char_4072_ironmn"]["aliases"])
         self.assertTrue(lite_by_id["char_4072_ironmn"]["main_story_appeared"])
 
-        # 皮肤数、品牌系列与卫戍协议 5 期字段校验
-        self.assertEqual(lite_by_id["char_002_amiya"]["skin_count"], 6)
+        # 皮肤数、品牌系列与卫戍协议 5 期字段校验（含阿米娅新时装「溶溶月」共 7 套）
+        self.assertEqual(lite_by_id["char_002_amiya"]["skin_count"], 7)
         self.assertEqual(lite_by_id["char_172_svrash"]["skin_count"], 3)
         self.assertIn("珊瑚海岸", lite_by_id["char_172_svrash"]["skin_brands"])
         self.assertTrue(lite_by_id["char_172_svrash"]["garrison_appeared"])
@@ -169,12 +169,73 @@ class TestWebQueries(unittest.TestCase):
         for op in queries.list_operators_lite(self.conn):
             self.assertNotIn("", op["tags"])
 
-        # 新增轻量分面字段（max_pot_block / cost_bounds / flag / story_groups）
+        # 新增轻量分面字段（max_pot_block / cost_bounds / flag / story_groups / module_count）
         self.assertEqual(sum(x["count"] for x in facets["max_pot_block"]), len(lite_by_id))
+        self.assertEqual(sum(x["count"] for x in facets["module_count"]), len(lite_by_id))
         self.assertIn("cost_bounds", facets)
         self.assertLessEqual(facets["cost_bounds"]["min"], facets["cost_bounds"]["max"])
         self.assertGreaterEqual(len(facets["flag"]), 6)
         self.assertGreater(len(facets["story_groups"]), 10)
+
+    def test_combat_profile_talents_skills_and_modules(self) -> None:
+        # 1) 全库可见天赋严格 <= 2，隐藏占位天赋已过滤
+        rows = self.conn.execute("SELECT char_id, talents_json FROM operator_details").fetchall()
+        for cid, tjson in rows:
+            talents = json.loads(tjson)
+            self.assertLessEqual(len(talents), 2, f"{cid} 天赋数量超过 2: {len(talents)}")
+        svash2 = queries.get_operator_detail(self.conn, "char_1045_svash2")
+        self.assertIsNotNone(svash2)
+        self.assertEqual(len(svash2["talents"]), 2)
+        whitw2 = queries.get_operator_detail(self.conn, "char_1038_whitw2")
+        self.assertIsNotNone(whitw2)
+        self.assertEqual(len(whitw2["talents"]), 2)
+
+        # 2) 陈双模组含 3 阶段完整战斗数据、技能 10 级与中文类型标签、战斗曲线
+        chen = queries.get_operator_detail(self.conn, "char_010_chen")
+        self.assertIsNotNone(chen)
+        self.assertEqual(chen["module_count"], len(chen["modules"]))
+        self.assertGreaterEqual(len(chen["modules"]), 2)
+        mod_codes = {m["type_name"] for m in chen["modules"]}
+        self.assertTrue({"SWO-X", "SWO-Y"} <= mod_codes)
+        for m in chen["modules"]:
+            self.assertEqual(len(m["stages"]), 3)
+            self.assertTrue(m["missions"])
+            self.assertTrue(m["stages"][0]["attributes"])
+            self.assertTrue(m["stages"][0]["trait_effects"])
+        self.assertEqual(len(chen["combat"]["phases"]), 3)
+        self.assertTrue(chen["combat"]["ranges"])
+        self.assertTrue(chen["skills"])
+        self.assertEqual(chen["skills"][0]["max_level"], 10)
+        self.assertEqual(len(chen["skills"][0]["levels"]), 10)
+        self.assertTrue(chen["skills"][0]["sp_type_label"])
+        self.assertTrue(chen["skills"][0]["skill_type_label"])
+
+        # 3) 夜莺模组捕获攻击范围扩展 y-3
+        cg = queries.get_operator_detail(self.conn, "char_179_cgbird")
+        self.assertIsNotNone(cg)
+        cg_x = next(m for m in cg["modules"] if m["equip_id"] == "uniequip_002_cgbird")
+        self.assertEqual(cg_x["stages"][0]["range_override_id"], "y-3")
+        self.assertIn("y-3", cg["combat"]["ranges"])
+
+        # 4) 鞭刃模组捕获新增第二天赋 (talent_index == -1)
+        sophia = queries.get_operator_detail(self.conn, "char_265_sophia")
+        self.assertIsNotNone(sophia)
+        self.assertEqual(len(sophia["talents"]), 1)
+        sp_mod = next(m for m in sophia["modules"] if m["equip_id"] == "uniequip_002_sophia")
+        self.assertTrue(any(e["talent_index"] == -1 for e in sp_mod["stages"][1]["talent_effects"]))
+
+        # 5) 迷迭香 ISW-α 特限模组标记准确
+        rosmon = queries.get_operator_detail(self.conn, "char_391_rosmon")
+        self.assertIsNotNone(rosmon)
+        ros_sp = next(m for m in rosmon["modules"] if m["equip_id"] == "uniequip_003_rosmon")
+        self.assertTrue(ros_sp["is_special"])
+        self.assertEqual(ros_sp["type_name"], "ISW-α")
+
+        # 6) 宴动态分支特性不含未替换占位符
+        utage = queries.get_operator_detail(self.conn, "char_337_utage")
+        self.assertIsNotNone(utage)
+        for tc in utage["combat"]["trait_candidates"]:
+            self.assertNotIn("{value}", tc["description"])
 
     def test_http_gzip_etag_and_cache_headers(self) -> None:
         status, headers, body = _asgi_get("/api/operators", {"Accept-Encoding": "gzip"})
@@ -208,6 +269,210 @@ class TestWebQueries(unittest.TestCase):
                 )
                 self.assertEqual(resp_js.status_code, 200)
                 self.assertEqual(resp_js.headers.get("cache-control"), "public, max-age=31536000, immutable")
+
+    def test_illust_focus_injection_and_raw_download(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            focus_file = tmp_dir / "illust_focus.json"
+            focus_file.write_text(
+                json.dumps(
+                    {
+                        "version": 2,
+                        "min_score": 0.68,
+                        "items": {
+                            "char_249_mlyss_2": {
+                                "x": 0.618,
+                                "y": 0.264,
+                                "w": 0.089,
+                                "h": 0.19,
+                                "cy0": 0.0038,
+                                "cy1": 0.9992,
+                                "score": 0.8167,
+                                "iw": 2496,
+                                "ih": 2359,
+                            },
+                            "char_249_mlyss_1": {
+                                "x": 0.34,
+                                "y": -0.01,
+                                "w": 0.32,
+                                "h": 0.34,
+                                "cy0": 0.0073,
+                                "cy1": 0.9922,
+                                "score": 0.42,
+                                "iw": 2048,
+                                "ih": 2048,
+                            },
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(queries, "ILLUST_FOCUS_PATH", focus_file):
+                queries._FOCUS_CACHE_KEY = None
+                op = queries.get_operator_detail(self.conn, "char_249_mlyss")
+                self.assertIsNotNone(op)
+                by_pid = {it["portrait_id"]: it for it in op["default_illusts"]}
+                self.assertEqual(
+                    by_pid["char_249_mlyss_2"]["focus"],
+                    {"x": 0.618, "y": 0.264, "w": 0.089, "h": 0.19, "cy0": 0.0038, "cy1": 0.9992},
+                )
+                self.assertNotIn("focus", by_pid["char_249_mlyss_1"])
+            queries._FOCUS_CACHE_KEY = None
+
+            raw_dir = tmp_dir / "illusts_raw"
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            fake_png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+            (raw_dir / "char_249_mlyss_2.png").write_bytes(fake_png)
+            with patch.object(web_app, "ILLUSTS_RAW_CACHE_DIR", raw_dir):
+                resp_default = web_app.operator_illust(
+                    id="char_249_mlyss_2",
+                    quality=None,
+                    download=False,
+                    filename=None,
+                )
+                self.assertEqual(resp_default.media_type, "image/png")
+                self.assertEqual(Path(resp_default.path).read_bytes(), fake_png)
+
+                resp_compat = web_app.operator_illust(
+                    id="char_249_mlyss_2",
+                    quality="preview",
+                    download=False,
+                    filename=None,
+                )
+                self.assertEqual(resp_compat.media_type, "image/png")
+                self.assertEqual(Path(resp_compat.path).read_bytes(), fake_png)
+
+                resp = web_app.operator_illust(
+                    id="char_249_mlyss_2",
+                    quality="raw",
+                    download=True,
+                    filename="缪尔赛思_精英二立绘.png",
+                )
+                self.assertEqual(resp.media_type, "image/png")
+                cd = resp.headers.get("content-disposition", "")
+                self.assertIn("attachment;", cd)
+                self.assertIn("filename*=UTF-8''", cd)
+                self.assertEqual(Path(resp.path).read_bytes(), fake_png)
+
+    def test_voice_packs_nicknames_and_audio_range(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        # 1) 社区昵称已合并到轻量列表（用于定向搜索）
+        lite_by_id = {op["char_id"]: op for op in queries.list_operators_lite(self.conn)}
+        self.assertIn("小羊", lite_by_id["char_180_amgoat"]["aliases"])
+        self.assertIn("42", lite_by_id["char_350_surtr"]["aliases"])
+        self.assertIn("水陈", lite_by_id["char_1013_chen2"]["aliases"])
+
+        # 2) voice_packs 覆盖普通/方言/意语/联动/定制时装干员
+        amiya = queries.get_operator_detail(self.conn, "char_002_amiya")
+        self.assertTrue(amiya["voice_packs"])
+        self.assertEqual(amiya["voice_packs"][0]["langs"][0]["audio_folder"], "voice_cn")
+
+        chen = queries.get_operator_detail(self.conn, "char_010_chen")
+        chen_langs = {l["lang"]: l for l in chen["voice_packs"][0]["langs"]}
+        self.assertEqual(chen_langs["CN_TOPOLECT"]["audio_folder"], "voice_custom")
+        self.assertEqual(chen_langs["CN_TOPOLECT"]["word_key"], "char_010_chen_CN_TOPOLECT")
+
+        tx2 = queries.get_operator_detail(self.conn, "char_1028_texas2")
+        tx2_langs = {l["lang"]: l for l in tx2["voice_packs"][0]["langs"]}
+        self.assertEqual(tx2_langs["ITA"]["audio_folder"], "voice_custom")
+
+        ash = queries.get_operator_detail(self.conn, "char_456_ash")
+        self.assertEqual(ash["voice_packs"][0]["langs"][0]["audio_folder"], "voice")
+
+        ncdeer = queries.get_operator_detail(self.conn, "char_4019_ncdeer")
+        self.assertEqual(ncdeer["voice_packs"][0]["langs"][0]["audio_folder"], "voice_cn")
+
+        w_op = queries.get_operator_detail(self.conn, "char_113_cqbw")
+        self.assertGreaterEqual(len(w_op["voice_packs"]), 2)
+        self.assertTrue(any(not p["is_default"] for p in w_op["voice_packs"]))
+
+        mudrok = queries.get_operator_detail(self.conn, "char_311_mudrok")
+        self.assertGreaterEqual(len(mudrok["voice_packs"]), 2)
+
+        # 3) /api/voice 参数校验与 Range 拖动支持
+        st_bad, _, _ = _asgi_get("/api/voice")
+        self.assertEqual(st_bad, 422)
+        with self.assertRaises(web_app.HTTPException) as ctx:
+            web_app.operator_voice_audio(folder="bad_dir", word_key="char_002_amiya", voice_id="CN_001")
+        self.assertEqual(ctx.exception.status_code, 400)
+        with self.assertRaises(web_app.HTTPException) as ctx2:
+            web_app.operator_voice_audio(folder="voice_cn", word_key="../etc/passwd", voice_id="CN_001")
+        self.assertEqual(ctx2.exception.status_code, 400)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            audio_dir = Path(tmp) / "voice_cn" / "char_002_amiya"
+            audio_dir.mkdir(parents=True, exist_ok=True)
+            fake_mp3 = b"ID3" + b"\x04\x00\x00\x00\x00\x00\x00" + b"\x00" * 512
+            (audio_dir / "cn_001.mp3").write_bytes(fake_mp3)
+
+            with patch.object(web_app, "VOICES_AUDIO_CACHE_DIR", Path(tmp)):
+                # 使用完整 ASGI 查询串验证 HTTP 200 与 Range 206（Starlette FileResponse 需提供真实 http.disconnect 通道）
+                scope = {
+                    "type": "http",
+                    "asgi": {"version": "3.0"},
+                    "http_version": "1.1",
+                    "method": "GET",
+                    "scheme": "http",
+                    "path": "/api/voice",
+                    "raw_path": b"/api/voice",
+                    "query_string": b"folder=voice_cn&word_key=char_002_amiya&voice_id=CN_001",
+                    "headers": [],
+                    "client": ("127.0.0.1", 0),
+                    "server": ("127.0.0.1", 8000),
+                }
+                res_status = 0
+                res_headers: dict[str, str] = {}
+                chunks: list[bytes] = []
+
+                async def run_asgi(sc: dict) -> tuple[int, dict[str, str], bytes]:
+                    st = 0
+                    hd: dict[str, str] = {}
+                    body_chunks: list[bytes] = []
+                    sent_req = False
+                    done_event = asyncio.Event()
+
+                    async def recv():
+                        nonlocal sent_req
+                        if not sent_req:
+                            sent_req = True
+                            return {"type": "http.request", "body": b"", "more_body": False}
+                        await done_event.wait()
+                        return {"type": "http.disconnect"}
+
+                    async def send(msg):
+                        nonlocal st, hd
+                        if msg["type"] == "http.response.start":
+                            st = msg["status"]
+                            hd = {k.decode().lower(): v.decode() for k, v in msg.get("headers", [])}
+                        elif msg["type"] == "http.response.body":
+                            body_chunks.append(msg.get("body", b""))
+                            if not msg.get("more_body", False):
+                                done_event.set()
+
+                    await web_app.app(sc, recv, send)
+                    return st, hd, b"".join(body_chunks)
+
+                async def run_both():
+                    nonlocal res_status, res_headers, chunks
+                    res_status, res_headers, full_body = await run_asgi(scope)
+                    self.assertEqual(res_status, 200)
+                    self.assertEqual(res_headers.get("content-type"), "audio/mpeg")
+                    self.assertEqual(res_headers.get("accept-ranges"), "bytes")
+                    self.assertEqual(full_body, fake_mp3)
+
+                    scope_range = {**scope, "headers": [(b"range", b"bytes=0-10")]}
+                    res_status, res_headers, part_body = await run_asgi(scope_range)
+                    self.assertEqual(res_status, 206)
+                    self.assertEqual(part_body, fake_mp3[:11])
+
+                asyncio.run(run_both())
 
 
 if __name__ == "__main__":

@@ -209,11 +209,25 @@ def _collect_combat_texts(core: dict) -> list[str]:
     texts: list[str] = []
     if core.get("trait_text"):
         texts.append(str(core["trait_text"]))
-    for group_key in ("talents", "skills", "modules"):
+    for group_key in ("talents", "skills"):
         for item in core.get(group_key) or []:
             desc = item.get("description")
             if desc:
                 texts.append(str(desc))
+    for mod in core.get("modules") or []:
+        stages = mod.get("stages") or []
+        if stages:
+            last_stage = stages[-1]
+            for eff in last_stage.get("trait_effects") or []:
+                desc = eff.get("description")
+                if desc:
+                    texts.append(str(desc))
+            for eff in last_stage.get("talent_effects") or []:
+                desc = eff.get("description")
+                if desc:
+                    texts.append(str(desc))
+        elif mod.get("description") and not mod.get("story"):
+            texts.append(str(mod["description"]))
     return texts
 
 

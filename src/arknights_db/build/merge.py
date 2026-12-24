@@ -18,8 +18,8 @@ from arknights_db.parse.profile import build_illustrator_map, parse_profile_reco
 from arknights_db.parse.prts_parser import parse_garrison_pools, parse_prts_release_table
 from arknights_db.parse.skins import parse_operator_skins
 from arknights_db.parse.story import extract_main_story_appearances, resolve_story_identities
-from arknights_db.paths import OVERRIDES_DIR
-from arknights_db.parse.voices import parse_all_voices
+from arknights_db.paths import OPERATOR_NICKNAMES_PATH, OVERRIDES_DIR
+from arknights_db.parse.voices import parse_all_voices, parse_voice_packs
 
 TZ_CN = timezone(timedelta(hours=8))
 QUOTE_RE = re.compile(r"「([^」]+)」")
@@ -45,6 +45,18 @@ COLLAB_KEYWORDS = (
 )
 
 ACQ_CATEGORY_ORDER = ("寻访抽取", "公开招募", "商店兑换", "免费赠送")
+
+
+def _load_operator_nicknames(path: Path | None = None) -> dict[str, list[str]]:
+    target = path or OPERATOR_NICKNAMES_PATH
+    if not target.exists():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        raw = data.get("nicknames")
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
 
 
 def _load_release_event_overrides(path: Path | None = None) -> dict[str, dict]:
@@ -372,6 +384,8 @@ def build_unified_dataset() -> dict:
     skill_table = load_excel_json("skill_table.json")
     skin_table = load_excel_json("skin_table.json")
     uniequip_table = load_excel_json("uniequip_table.json")
+    battle_equip_table = load_excel_json("battle_equip_table.json")
+    range_table = load_excel_json("range_table.json")
     charword_table = load_excel_json("charword_table.json")
     story_review_table = load_excel_json("story_review_table.json")
     activity_table = load_excel_json("activity_table.json")
@@ -387,6 +401,8 @@ def build_unified_dataset() -> dict:
     skins_by_char = parse_operator_skins(regular_chars, skin_table)
     illustrator_map = build_illustrator_map(skin_table)
     cv_by_char, voices_by_char = parse_all_voices(charword_table)
+    voice_packs_by_char = parse_voice_packs(charword_table, skins_by_char)
+    nicknames_by_char = _load_operator_nicknames()
     story_resolution = resolve_story_identities(
         regular_chars,
         story_review_table=story_review_table,
@@ -410,6 +426,8 @@ def build_unified_dataset() -> dict:
             team_table,
             skill_table,
             uniequip_table,
+            battle_equip_table=battle_equip_table,
+            range_table=range_table,
         )
         prts_info = prts_releases.get(core["code_name"])
         hb_entry = hb_dict.get(cid) or {}
@@ -441,16 +459,20 @@ def build_unified_dataset() -> dict:
         cv = cv_by_char.get(cid) or (
             cv_by_char.get("char_002_amiya", {}) if fc.is_class_change else {}
         )
+        voice_packs = voice_packs_by_char.get(cid) or (
+            voice_packs_by_char.get("char_002_amiya", []) if fc.is_class_change else []
+        )
 
         person_id = fc.alter_base_char_id or fc.canonical_operator_id
         story_apps = main_story_map.get(person_id, [])
         story_chapters = [s["chapter_name"] for s in story_apps]
         raw_aliases = story_resolution.person_aliases.get(person_id, [])
-        aliases = [
-            a["name"]
-            for a in raw_aliases
-            if a["name"] not in (core["code_name"], core.get("appellation"))
-        ]
+        alias_seen = {core["code_name"], core.get("appellation")}
+        aliases: list[str] = []
+        for cand in [*(a["name"] for a in raw_aliases), *(nicknames_by_char.get(cid) or [])]:
+            if cand and cand not in alias_seen:
+                alias_seen.add(cand)
+                aliases.append(cand)
         skin_info = skins_by_char.get(cid, {})
         g_phases = garrison_map.get(cid, [])
         combat_mech = infer_combat_mechanics(core, combat_overrides)
@@ -482,6 +504,7 @@ def build_unified_dataset() -> dict:
                 "story_types": ["主线剧情"] if story_apps else [],
                 "story_groups": [],
                 "cv": cv,
+                "voice_packs": voice_packs,
                 "voice_count": len(voices),
                 "voices": voices,
             }

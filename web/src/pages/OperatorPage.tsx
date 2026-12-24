@@ -1,10 +1,13 @@
 import '@fontsource/oswald/latin-700.css'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useParams, type Location } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams, type Location } from 'react-router-dom'
 import { api, avatarUrl, illustUrl } from '../api/client'
-import type { OperatorDetail, OperatorStoryGroup, SkinItem, VoiceLine } from '../api/types'
+import type { IllustFocus, OperatorDetail, OperatorStoryGroup, SkinItem, VoiceLine } from '../api/types'
 import { ClassIcon } from '../components/ClassIcon'
+import { CombatPanel } from '../components/CombatPanel'
 import { ExamBars } from '../components/ExamBars'
+import { IllustLightbox } from '../components/IllustLightbox'
+import { OperatorVoicesPanel } from '../components/OperatorVoicesPanel'
 import { HeroCalibratorSvg } from '../components/RhineMotion'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -29,28 +32,25 @@ const STORY_TYPE_LABEL: Record<string, string> = {
   memory: '干员密录',
 }
 
-const CV_LANG_LABEL: Record<string, string> = {
-  CN_MANDARIN: '中文普通话',
-  JP: '日语',
-  EN: '英语',
-  KR: '韩语',
-  CN_TOPOLECT: '中文方言',
-  ITA: '意大利语',
-  GER: '德语',
-  RUS: '俄语',
-  FRE: '法语',
-}
+const VALID_TABS = new Set<TabKey>(['overview', 'combat', 'skins', 'story', 'voices', 'archive'])
 
 export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
   const { charId = '' } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
   const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation
+  const urlTabRaw = searchParams.get('tab') as TabKey | null
+  const initialTab: TabKey = urlTabRaw && VALID_TABS.has(urlTabRaw) ? urlTabRaw : 'overview'
+  const highlightVoiceId = searchParams.get('voice') ?? ''
+  const highlightVoiceTitle = searchParams.get('voice_title') ?? ''
   const sheetRef = useRef<HTMLDivElement | null>(null)
   const tabsRef = useRef<HTMLElement | null>(null)
+  const backdropRef = useRef<HTMLDivElement | null>(null)
+  const heroImgRef = useRef<HTMLImageElement | null>(null)
   const [op, setOp] = useState<OperatorDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<TabKey>('overview')
+  const [tab, setTab] = useState<TabKey>(initialTab)
   const tabIndicatorStyle = useSlidingIndicator(tabsRef, `${op?.char_id ?? ''}:${tab}`, { insetX: 12 })
   const [voices, setVoices] = useState<VoiceLine[] | null>(null)
   const [voiceLoading, setVoiceLoading] = useState(false)
@@ -58,10 +58,9 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
   const [storyLoading, setStoryLoading] = useState(false)
   const [activePortraitId, setActivePortraitId] = useState<string>('')
   const [illustLoading, setIllustLoading] = useState(false)
+  const [backdropSize, setBackdropSize] = useState({ width: 0, height: 0 })
+  const [imgNatural, setImgNatural] = useState<{ pid: string; width: number; height: number } | null>(null)
   const [lightboxOpen, setLightboxOpen] = useState(false)
-  const [lbZoom, setLbZoom] = useState(1)
-  const [lbOffset, setLbOffset] = useState({ x: 0, y: 0 })
-  const [lbDrag, setLbDrag] = useState<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
 
   const closeModal = () => navigate(-1)
 
@@ -75,10 +74,10 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
     setVoices(null)
     setAllStories(null)
     setActivePortraitId('')
+    setImgNatural(null)
     setLightboxOpen(false)
-    setLbZoom(1)
-    setLbOffset({ x: 0, y: 0 })
-    setTab('overview')
+    const nextUrlTab = new URLSearchParams(location.search).get('tab') as TabKey | null
+    setTab(nextUrlTab && VALID_TABS.has(nextUrlTab) ? nextUrlTab : 'overview')
     sheetRef.current?.scrollTo({ top: 0 })
     api
       .operator(charId)
@@ -101,12 +100,9 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
   }, [charId])
 
   useEffect(() => {
-    if (!lightboxOpen && !isModal) return
+    if (!isModal || lightboxOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (lightboxOpen) {
-        setLightboxOpen(false)
-      } else if (isModal) {
+      if (e.key === 'Escape') {
         navigate(-1)
       }
     }
@@ -121,6 +117,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
       label: d.label,
       portrait_id: d.portrait_id,
       illustrators: d.illustrators ?? [],
+      focus: d.focus ?? null,
       skin: null as SkinItem | null,
     }))
     const sks = (op.skins ?? []).map((s) => ({
@@ -128,6 +125,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
       label: s.skin_name,
       portrait_id: s.portrait_id,
       illustrators: s.illustrators ?? [],
+      focus: s.focus ?? null,
       skin: s,
     }))
     return [...defs, ...sks]
@@ -138,19 +136,78 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
     [galleryItems, activePortraitId],
   )
 
+  const hasGallery = galleryItems.length > 0
+  const activePid = activeGalleryItem?.portrait_id ?? ''
+  const activeIllustSrc = illustUrl(activePid)
+
+  // 兼容浏览器缓存直命中时未触发 onLoad，避免展台卡在加载态
+  useEffect(() => {
+    if (!activePid || !activeIllustSrc) return
+    const img = heroImgRef.current
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setImgNatural((prev) =>
+        prev && prev.pid === activePid && prev.width === img.naturalWidth && prev.height === img.naturalHeight
+          ? prev
+          : { pid: activePid, width: img.naturalWidth, height: img.naturalHeight },
+      )
+      setIllustLoading(false)
+    }
+  }, [activePid, activeIllustSrc])
+
+  useEffect(() => {
+    const el = backdropRef.current
+    if (!el) return
+    const update = () => {
+      const rect = el.getBoundingClientRect()
+      setBackdropSize((prev) =>
+        Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+          ? prev
+          : { width: rect.width, height: rect.height },
+      )
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', update)
+      return () => window.removeEventListener('resize', update)
+    }
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [op?.char_id, hasGallery])
+
   const selectPortrait = (pid: string) => {
     if (!pid || pid === activePortraitId) return
     setIllustLoading(true)
     setActivePortraitId(pid)
-    setLbZoom(1)
-    setLbOffset({ x: 0, y: 0 })
+    setImgNatural(null)
   }
 
-  const openLightbox = () => {
-    if (!activeIllustSrc) return
-    setLbZoom(1)
-    setLbOffset({ x: 0, y: 0 })
-    setLightboxOpen(true)
+  const openLightbox = (pid?: string) => {
+    if (pid && pid !== activePortraitId) {
+      selectPortrait(pid)
+    }
+    if (pid || activeIllustSrc) {
+      setLightboxOpen(true)
+    }
+  }
+
+  // URL ?tab= 变化时同步当前 Tab（例如从搜索页直接跳转到 ?tab=voices）
+  useEffect(() => {
+    if (urlTabRaw && VALID_TABS.has(urlTabRaw)) {
+      setTab(urlTabRaw)
+    }
+  }, [urlTabRaw])
+
+  const switchTab = (next: TabKey) => {
+    setTab(next)
+    const nextParams = new URLSearchParams(searchParams)
+    if (next === 'overview') nextParams.delete('tab')
+    else nextParams.set('tab', next)
+    if (next !== 'voices') {
+      nextParams.delete('voice')
+      nextParams.delete('voice_title')
+    }
+    setSearchParams(nextParams, { replace: true, state: location.state })
   }
 
   useEffect(() => {
@@ -200,14 +257,15 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
     return (
       <div className="detail-modal-backdrop" onClick={closeModal} role="presentation">
         <div
-          ref={sheetRef}
           className="detail-modal-sheet"
           role="dialog"
           aria-modal="true"
           aria-label={op ? `${op.code_name} 干员档案` : '干员档案'}
           onClick={(e) => e.stopPropagation()}
         >
-          {content}
+          <div ref={sheetRef} className="detail-modal-scroll">
+            {content}
+          </div>
         </div>
       </div>
     )
@@ -250,11 +308,64 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
   }
 
   const src = avatarUrl(op.avatar_path)
-  const activeIllustSrc = illustUrl(activeGalleryItem?.portrait_id)
   const rarityColor = `var(--rarity-${op.rarity_num})`
-  const hasGallery = galleryItems.length > 0
   const isWideArt = Boolean(activeGalleryItem?.skin || activeGalleryItem?.label === '精英二立绘')
   const illustModeClass = isWideArt ? 'is-focus-wide' : 'is-focus-std'
+
+  const activeFocus: IllustFocus | null = activeGalleryItem?.focus ?? null
+  const heroArtStyle: CSSProperties | undefined = (() => {
+    if (!activeFocus || !imgNatural || imgNatural.pid !== activePid) return undefined
+    if (backdropSize.width <= 0 || backdropSize.height <= 0) return undefined
+    if (imgNatural.width <= 0 || imgNatural.height <= 0) return undefined
+    const portraitPxW = activeFocus.w * imgNatural.width
+    const portraitPxH = activeFocus.h * imgNatural.height
+    if (portraitPxW <= 1 || portraitPxH <= 1) return undefined
+
+    const isCompact = backdropSize.height <= 340
+    const cy0 = activeFocus.cy0 ?? 0
+    const cy1 = activeFocus.cy1 ?? 1
+    const contentH = Math.max(0.05, cy1 - cy0)
+    const relY = (activeFocus.y - cy0) / contentH
+    const hasTopBg = relY >= 0.04
+    const targetCx = isCompact ? 0.5 : 0.46
+    const targetTop = hasTopBg ? 0.05 : 0.02
+    const targetH = isCompact ? (hasTopBg ? 0.44 : 0.4) : hasTopBg ? 0.36 : 0.33
+
+    let scale = (targetH * backdropSize.height) / portraitPxH
+    const maxScaleByWidth = (backdropSize.width * 0.42) / portraitPxW
+    if (scale > maxScaleByWidth) scale = maxScaleByWidth
+    const minScale = (0.26 * backdropSize.height) / portraitPxH
+    const maxScaleByClarity = 1.0
+    scale = Math.max(minScale, Math.min(scale, maxScaleByClarity))
+
+    // 无顶背景的纯人物竖图：若当前缩放刚好只切掉极少脚部，温和收齐至完整贴合展台高度
+    if (!hasTopBg) {
+      const padV = isCompact ? 12 : 16
+      const contentPxH = contentH * imgNatural.height
+      const fitScale = (backdropSize.height - padV) / contentPxH
+      if (fitScale > 0 && scale > fitScale && scale <= fitScale * 1.18) {
+        scale = Math.max(minScale, Math.min(fitScale, maxScaleByClarity))
+      }
+    }
+
+    const dispW = imgNatural.width * scale
+    const dispH = imgNatural.height * scale
+    const anchorCenterX = (activeFocus.x + activeFocus.w / 2) * dispW
+    const anchorTopY = activeFocus.y * dispH
+    const left = targetCx * backdropSize.width - anchorCenterX
+    let top = targetTop * backdropSize.height - anchorTopY
+    if (!hasTopBg) {
+      const minTop = (isCompact ? 6 : 8) - cy0 * dispH
+      if (top < minTop) top = minTop
+    }
+
+    return {
+      width: `${dispW}px`,
+      height: `${dispH}px`,
+      transform: `translate3d(${left}px, ${top}px, 0)`,
+    }
+  })()
+  const useExactFocus = Boolean(heroArtStyle)
 
   return wrapShell(
     <div className="detail-page">
@@ -271,11 +382,12 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
         {hasGallery && (
           <>
             <div
+              ref={backdropRef}
               className="hero-art-backdrop"
               role="button"
               tabIndex={0}
-              title="点击图片全屏欣赏高清全景"
-              onClick={openLightbox}
+              title="点击图片全屏欣赏高清原图"
+              onClick={() => openLightbox()}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
@@ -283,14 +395,22 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
                 }
               }}
             >
-              {illustLoading && <div className="hero-illust-loading">正在缓存立绘…</div>}
+              {illustLoading && <div className="hero-illust-loading">正在加载原图…</div>}
               {activeIllustSrc && (
                 <img
+                  ref={heroImgRef}
                   key={activeIllustSrc}
                   src={activeIllustSrc}
                   alt={`${op.code_name} - ${activeGalleryItem?.label ?? ''}`}
-                  className={`${illustModeClass}${illustLoading ? ' is-loading' : ' is-ready'}`}
-                  onLoad={() => setIllustLoading(false)}
+                  className={`${useExactFocus ? 'is-focused-exact' : illustModeClass}${illustLoading ? ' is-loading' : ' is-ready'}`}
+                  style={heroArtStyle}
+                  onLoad={(e) => {
+                    const img = e.currentTarget
+                    if (activePid && img.naturalWidth > 0 && img.naturalHeight > 0) {
+                      setImgNatural({ pid: activePid, width: img.naturalWidth, height: img.naturalHeight })
+                    }
+                    setIllustLoading(false)
+                  }}
                   onError={() => setIllustLoading(false)}
                 />
               )}
@@ -447,10 +567,11 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
               role="tab"
               aria-selected={isActive}
               className={`tab-btn${isActive ? ' active' : ''}`}
-              onClick={() => setTab(t.key)}
+              onClick={() => switchTab(t.key)}
             >
               <span>
                 {t.label}
+                {t.key === 'combat' && op.modules.length > 0 ? ` (${op.modules.length})` : ''}
                 {t.key === 'voices' ? ` (${op.voice_count})` : ''}
                 {t.key === 'skins' ? ` (${op.skin_count})` : ''}
               </span>
@@ -508,133 +629,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
         </div>
       )}
 
-      {tab === 'combat' && (
-        <div>
-          <div className="stat-strip">
-            <div className="stat-cell">
-              <div className="stat-label">满级满潜生命</div>
-              <div className="stat-value">{op.max_hp}</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">满级满潜攻击</div>
-              <div className="stat-value">{op.max_atk}</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">满级满潜防御</div>
-              <div className="stat-value">{op.max_def}</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">法术抗性</div>
-              <div className="stat-value">{op.max_res}</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">满潜费用</div>
-              <div className="stat-value">{op.max_pot_dp_cost}</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">常态阻挡</div>
-              <div className="stat-value">{op.max_pot_block}</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">攻击间隔</div>
-              <div className="stat-value">{op.base_attack_time}s</div>
-            </div>
-            <div className="stat-cell">
-              <div className="stat-label">再部署时间</div>
-              <div className="stat-value">{op.respawn_time}s</div>
-            </div>
-          </div>
-
-          <div className="combat-mech-strip">
-            <div className="combat-mech-item">
-              <span className="combat-mech-label">输出伤害</span>
-              <div className="combat-mech-pills">
-                {(op.damage_types ?? []).map((d) => (
-                  <span className="mini-badge" key={d}>
-                    {d}
-                  </span>
-                ))}
-              </div>
-            </div>
-            <div className="combat-mech-item">
-              <span className="combat-mech-label">对空能力</span>
-              <span
-                className={`mini-badge${
-                  op.anti_air_type === '常态对空索敌'
-                    ? ' main-story'
-                    : op.anti_air_type === '条件对空索敌' || op.anti_air_type === '仅对空造成伤害（非直接索敌）'
-                      ? ' limited'
-                      : ''
-                }`}
-              >
-                {op.anti_air_type || '无法对空'}
-              </span>
-            </div>
-            <span className="combat-mech-note">规则自动提取 · 持续校对中</span>
-          </div>
-
-          <div className="stack-list">
-            <section className="panel-box">
-              <h2>分支特性与天赋</h2>
-              <div className="stack-list">
-                <div className="item-block">
-                  <div className="item-head">
-                    <span className="item-title">职业分支特性（{op.sub_profession}）</span>
-                  </div>
-                  <p className="item-body">{op.trait_text || '无'}</p>
-                </div>
-                {op.talents.map((t, idx) => (
-                  <div className="item-block" key={`${t.name}-${idx}`}>
-                    <div className="item-head">
-                      <span className="item-title">{t.name || `天赋 ${idx + 1}`}</span>
-                    </div>
-                    <p className="item-body">{t.description}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {op.skills.length > 0 && (
-              <section className="panel-box">
-                <h2>技能（满级数值）</h2>
-                <div className="stack-list">
-                  {op.skills.map((sk) => (
-                    <div className="item-block" key={sk.skill_id}>
-                      <div className="item-head">
-                        <span className="item-title">
-                          技能 {sk.slot}：{sk.name}
-                        </span>
-                        <span className="item-meta num">
-                          初始技力 {sk.init_sp} / 消耗 {sk.sp_cost}
-                          {sk.duration > 0 ? ` / 持续 ${sk.duration}s` : ''}
-                        </span>
-                      </div>
-                      <p className="item-body">{sk.description}</p>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {op.modules.length > 0 && (
-              <section className="panel-box">
-                <h2>专属模组</h2>
-                <div className="stack-list">
-                  {op.modules.map((m) => (
-                    <div className="item-block" key={m.equip_id}>
-                      <div className="item-head">
-                        <span className="item-title">{m.name}</span>
-                        <span className="item-meta num">{m.type_name}</span>
-                      </div>
-                      <p className="item-body">{m.description}</p>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-        </div>
-      )}
+      {tab === 'combat' && <CombatPanel key={op.char_id} op={op} />}
 
       {tab === 'story' && (
         <div className="stack-list">
@@ -701,40 +696,13 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
       )}
 
       {tab === 'voices' && (
-        <div className="stack-list">
-          <section className="panel-box">
-            <h2>各语种配音演员</h2>
-            {Object.keys(op.cv).length === 0 ? (
-              <p className="panel-muted-msg">暂无配音数据。</p>
-            ) : (
-              <dl className="kv-list">
-                {Object.entries(op.cv).map(([lang, names]) => (
-                  <div key={lang} className="kv-row-contents">
-                    <dt>{CV_LANG_LABEL[lang] ?? lang}</dt>
-                    <dd>{names.join(' / ')}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </section>
-
-          <section className="panel-box">
-            <h2>语音台词</h2>
-            {voiceLoading && <p className="panel-muted-msg">正在载入台词…</p>}
-            {!voiceLoading && voices && (
-              <div className="stack-list">
-                {voices.map((v) => (
-                  <div className="item-block" key={v.voice_id}>
-                    <div className="item-head">
-                      <span className="item-title">{v.voice_title}</span>
-                    </div>
-                    <p className="item-body">{v.voice_text}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+        <OperatorVoicesPanel
+          op={op}
+          voices={voices}
+          loading={voiceLoading}
+          highlightVoiceId={highlightVoiceId}
+          highlightVoiceTitle={highlightVoiceTitle}
+        />
       )}
 
       {tab === 'skins' && (
@@ -784,10 +752,7 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
                       <button
                         type="button"
                         className="skin-preview-link"
-                        onClick={() => {
-                          selectPortrait(sk.portrait_id)
-                          setLightboxOpen(true)
-                        }}
+                        onClick={() => openLightbox(sk.portrait_id)}
                       >
                         查看大图立绘 ↗
                       </button>
@@ -811,113 +776,15 @@ export function OperatorPage({ isModal = false }: { isModal?: boolean }) {
         </div>
       )}
 
-      {lightboxOpen && activeIllustSrc && (
-        <div
-          className="illust-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${op.code_name} 立绘全屏预览`}
-          onClick={() => setLightboxOpen(false)}
-        >
-          <div className="illust-lightbox-inner" onClick={(e) => e.stopPropagation()}>
-            <div className="illust-lightbox-bar">
-              <span>
-                <strong>{op.code_name}</strong> · {activeGalleryItem?.label}
-                {activeGalleryItem?.skin ? `（${activeGalleryItem.skin.brand_name}）` : ''}
-              </span>
-              <div className="illust-lightbox-controls">
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => setLbZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-                >
-                  缩小 -
-                </button>
-                <span className="num lightbox-zoom-readout">
-                  {Math.round(lbZoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => setLbZoom((z) => Math.min(3.5, Number((z + 0.25).toFixed(2))))}
-                >
-                  放大 +
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => {
-                    setLbZoom(1)
-                    setLbOffset({ x: 0, y: 0 })
-                  }}
-                >
-                  重置
-                </button>
-                <button type="button" className="btn-ghost" onClick={() => setLightboxOpen(false)}>
-                  关闭 (Esc)
-                </button>
-              </div>
-            </div>
-
-            <div
-              className={`illust-lightbox-viewport${lbDrag ? ' is-dragging' : ''}`}
-              onWheel={(e) => {
-                e.preventDefault()
-                const delta = e.deltaY < 0 ? 0.15 : -0.15
-                setLbZoom((z) => Math.min(3.5, Math.max(0.5, Number((z + delta).toFixed(2)))))
-              }}
-              onMouseDown={(e) => {
-                e.preventDefault()
-                setLbDrag({ startX: e.clientX, startY: e.clientY, origX: lbOffset.x, origY: lbOffset.y })
-              }}
-              onMouseMove={(e) => {
-                if (!lbDrag) return
-                setLbOffset({
-                  x: lbDrag.origX + (e.clientX - lbDrag.startX),
-                  y: lbDrag.origY + (e.clientY - lbDrag.startY),
-                })
-              }}
-              onMouseUp={() => setLbDrag(null)}
-              onMouseLeave={() => setLbDrag(null)}
-              onDoubleClick={() => {
-                if (lbZoom > 1.1) {
-                  setLbZoom(1)
-                  setLbOffset({ x: 0, y: 0 })
-                } else {
-                  setLbZoom(1.8)
-                }
-              }}
-            >
-              <img
-                src={activeIllustSrc}
-                alt={`${op.code_name} - ${activeGalleryItem?.label ?? ''}`}
-                draggable={false}
-                style={{
-                  transform: `translate(${lbOffset.x}px, ${lbOffset.y}px) scale(${lbZoom})`,
-                }}
-              />
-            </div>
-
-            {galleryItems.length > 1 && (
-              <div className="hero-illust-tabs hero-illust-tabs--center">
-                {galleryItems.map((item) => {
-                  const isActive = item.portrait_id === activeGalleryItem?.portrait_id
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className={`illust-tab-btn${isActive ? ' active' : ''}${item.skin ? ' is-skin' : ''}`}
-                      onClick={() => selectPortrait(item.portrait_id)}
-                    >
-                      {item.label}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <IllustLightbox
+        open={lightboxOpen && Boolean(activeIllustSrc)}
+        codeName={op.code_name}
+        defaultIllustrator={op.illustrator || '未知'}
+        items={galleryItems}
+        activePortraitId={activePid}
+        onSelectPortrait={selectPortrait}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>,
   )
 }

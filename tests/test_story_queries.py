@@ -132,6 +132,29 @@ class TestStoryQueries(unittest.TestCase):
         self.assertEqual(hit_ctx[0]["line_type"], "decision")
         self.assertEqual(hit_ctx[0]["avatar_path"], "avatars/doctor.avif")
 
+    def test_search_stories_groups_stages_and_aliases(self) -> None:
+        # 关卡编号直达检索
+        cw10 = story_queries.search_stories(self.story_conn, self.op_conn, "CW-10")
+        self.assertTrue(cw10["matched_stories"])
+        self.assertEqual(cw10["matched_stories"][0]["story_code"], "CW-10")
+        self.assertEqual(cw10["matched_stories"][0]["group_name"], "孤星")
+
+        # 活动标题与社区别名检索
+        lonestar = story_queries.search_stories(self.story_conn, self.op_conn, "孤星")
+        self.assertTrue(any(g["group_name"] == "孤星" for g in lonestar["matched_groups"]))
+
+        rhine = story_queries.search_stories(self.story_conn, self.op_conn, "莱茵活动")
+        self.assertTrue(any(g["group_name"] == "孤星" for g in rhine["matched_groups"]))
+
+        ch8 = story_queries.search_stories(self.story_conn, self.op_conn, "第八章")
+        self.assertTrue(any(g["group_id"] == "main_8" for g in ch8["matched_groups"]))
+
+        # 目录筛选支持别名
+        r6_groups = story_queries.list_story_groups(self.story_conn, q="彩六")
+        self.assertGreaterEqual(len(r6_groups), 1)
+        ch8_groups = story_queries.list_story_groups(self.story_conn, q="第8章")
+        self.assertTrue(any(g["group_id"] == "main_8" for g in ch8_groups))
+
 
 if __name__ == "__main__":
     unittest.main()

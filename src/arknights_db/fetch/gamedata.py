@@ -19,6 +19,8 @@ SPARSE_PATHS = [
     "zh_CN/gamedata/excel/skill_table.json",
     "zh_CN/gamedata/excel/skin_table.json",
     "zh_CN/gamedata/excel/uniequip_table.json",
+    "zh_CN/gamedata/excel/battle_equip_table.json",
+    "zh_CN/gamedata/excel/range_table.json",
     "zh_CN/gamedata/excel/story_review_table.json",
     "zh_CN/gamedata/excel/activity_table.json",
     "zh_CN/gamedata/story/obt/main",

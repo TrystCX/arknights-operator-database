@@ -70,7 +70,7 @@ const GARRISON_ORDER = ['一期(2024初版)', '二期·上半', '二期·下半'
 
 type CategoryKey = 'combat' | 'archive' | 'collection'
 
-const COMBAT_DIMS = ['rarity', 'profession', 'sub', 'position', 'tag', 'block', 'damage', 'anti_air'] as const
+const COMBAT_DIMS = ['rarity', 'profession', 'sub', 'position', 'tag', 'block', 'module_cnt', 'damage', 'anti_air'] as const
 const ARCHIVE_DIMS = ['strength', 'mobility', 'resilience', 'tactics', 'combat', 'arts', 'gender', 'infected', 'faction', 'race', 'birthplace']
 const COLLECTION_DIMS = [
   'rel_act',
@@ -86,7 +86,7 @@ const COLLECTION_DIMS = [
 ]
 
 const CATEGORY_META: Record<CategoryKey, { title: string; subtitle: string; dims: readonly string[] }> = {
-  combat: { title: '战斗相关', subtitle: '星级 · 职业 · 位置 · 费用 · 伤害 · 对空', dims: COMBAT_DIMS },
+  combat: { title: '战斗相关', subtitle: '星级 · 职业 · 位置 · 费用 · 模组 · 伤害 · 对空', dims: COMBAT_DIMS },
   archive: { title: '档案信息', subtitle: '六维体检合并 · 性别 · 矿石病 · 阵营 · 种族', dims: ARCHIVE_DIMS },
   collection: { title: '版本与收集', subtitle: '编年史 · 活动 · 限定系列 · 获取 · 剧情 · 时装', dims: COLLECTION_DIMS },
 }
@@ -118,6 +118,7 @@ const FACET_FIELD_MAP: Record<string, string> = {
   story_type: 'story_types',
   story_group: 'story_groups',
   garrison: 'garrison_phases',
+  module_cnt: 'module_count',
   skin_cnt: 'skin_count',
   skin_brand: 'skin_brands',
 }
@@ -139,7 +140,8 @@ function facetsToDimData(facets: Facets | null) {
     const map = new Map<string, number>()
     const vals: string[] = []
     for (const item of rawList as FacetValue[]) {
-      const val = dimKey === 'skin_cnt' ? `${item.value}套` : String(item.value)
+      const val =
+        dimKey === 'skin_cnt' ? `${item.value}套` : dimKey === 'module_cnt' ? `${item.value}个` : String(item.value)
       map.set(val, Number(item.count) || 0)
       vals.push(val)
     }
@@ -181,7 +183,9 @@ function orderValues(dimKey: string, counts: Map<string, number>, allValues: str
   if (dimKey === 'flag') return FLAG_ORDER.filter((v) => allValues.includes(v))
   if (dimKey === 'lim_series') return LIMITED_SERIES_ORDER.filter((v) => allValues.includes(v))
   if (dimKey === 'garrison') return GARRISON_ORDER.filter((v) => allValues.includes(v))
-  if (dimKey === 'skin_cnt') return [...allValues].sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+  if (dimKey === 'skin_cnt' || dimKey === 'module_cnt') {
+    return [...allValues].sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+  }
   if (dimKey === 'year') return [...allValues].sort((a, b) => b.localeCompare(a))
   return [...allValues].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b, 'zh-Hans-CN'))
 }
@@ -464,7 +468,7 @@ export function SearchPage() {
     keys.reduce((sum, k) => sum + Object.keys(filter.chips[k] ?? {}).length, 0)
 
   const combatActiveCount =
-    countChipsIn(['rarity', 'profession', 'sub', 'position', 'tag', 'block', 'damage', 'anti_air']) +
+    countChipsIn(COMBAT_DIMS) +
     (filter.costMin ? 1 : 0) +
     (filter.costMax ? 1 : 0)
   const archiveActiveCount = countChipsIn(ARCHIVE_DIMS)
@@ -629,6 +633,7 @@ export function SearchPage() {
               />
             </div>
           </div>
+          {renderFacet('module_cnt', combatCountsByDim)}
           {renderFacet('tag', combatCountsByDim)}
           {renderFacet('damage', combatCountsByDim, { hint: '规则自动提取 · 持续校对中' })}
           {renderFacet('anti_air', combatCountsByDim, { hint: '规则自动提取 · 持续校对中' })}

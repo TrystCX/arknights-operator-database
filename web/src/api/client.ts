@@ -6,7 +6,7 @@ import type {
   OperatorStoryGroup,
   StoryGroup,
   StoryReaderData,
-  StorySearchHit,
+  StorySearchResponse,
   TimelineEvent,
   VoiceHit,
   VoiceLine,
@@ -74,7 +74,7 @@ export const api = {
     const p = new URLSearchParams({ q, limit: '20', offset: String(opts.offset ?? 0) })
     if (opts.entryType) p.set('entry_type', opts.entryType)
     if (opts.charId) p.set('char_id', opts.charId)
-    return get<{ total: number; items: StorySearchHit[] }>(`/api/search/stories?${p.toString()}`, signal)
+    return get<StorySearchResponse>(`/api/search/stories?${p.toString()}`, signal)
   },
 }
 
@@ -82,6 +82,22 @@ export function avatarUrl(path: string | null): string | undefined {
   return path ? `/${path}` : undefined
 }
 
-export function illustUrl(portraitId: string | null | undefined): string | undefined {
-  return portraitId ? `/api/illust?id=${encodeURIComponent(portraitId)}` : undefined
+export function voiceAudioUrl(folder: string, wordKey: string, voiceId: string): string {
+  const params = new URLSearchParams({
+    folder,
+    word_key: wordKey,
+    voice_id: voiceId,
+  })
+  return `/api/voice?${params.toString()}`
+}
+
+export function illustUrl(
+  portraitId: string | null | undefined,
+  opts?: { download?: boolean; filename?: string },
+): string | undefined {
+  if (!portraitId) return undefined
+  const params = new URLSearchParams({ id: portraitId, quality: 'raw' })
+  if (opts?.download) params.set('download', 'true')
+  if (opts?.filename) params.set('filename', opts.filename)
+  return `/api/illust?${params.toString()}`
 }

@@ -1,0 +1,242 @@
+name: 自动同步明日方舟数据库与立绘
+
+on:
+  schedule:
+    # 北京时间 00:30 / 06:30 / 12:30 / 18:30 (UTC+8)
+    - cron: "30 4,10,16,22 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "忽略上游 commit 比对，强制重建并同步"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: auto-sync-db
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SSH_USER: ${{ secrets.SSH_USER || 'root' }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+      REMOTE_DIR: ${{ secrets.REMOTE_DIR || '/opt/arknights-db' }}
+      APP_PORT: ${{ secrets.APP_PORT || '7999' }}
+      PYTHONIOENCODING: utf-8
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 校验部署 Secrets 并配置 SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_KEY" ]; then
+            echo "::error::缺少必需的 GitHub Secrets：SSH_HOST 或 SSH_KEY。请参考 docs/DATA_SYNC_MAP.md 完成一次性配置。"
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          cat > ~/.ssh/config <<EOF
+          Host target-server
+            HostName ${SSH_HOST}
+            User ${SSH_USER}
+            Port ${SSH_PORT}
+            IdentityFile ~/.ssh/id_deploy
+            StrictHostKeyChecking accept-new
+            ServerAliveInterval 30
+            ConnectTimeout 15
+          EOF
+          chmod 600 ~/.ssh/config
+
+      - name: 快速变更检测
+        id: detect
+        run: |
+          mkdir -p /tmp/ak_remote
+          UPSTREAM_COMMIT=$(git ls-remote https://github.com/Kengxxiao/ArknightsGameData.git HEAD | awk '{print $1}')
+          echo "upstream_commit=${UPSTREAM_COMMIT}"
+
+          ssh -T -o BatchMode=yes target-server "
+            mkdir -p '${REMOTE_DIR}/dist' '${REMOTE_DIR}/data/cache/illusts_raw'
+            if [ -f '${REMOTE_DIR}/dist/.last_sync_state.json' ]; then
+              echo '___STATE_BEGIN___'
+              cat '${REMOTE_DIR}/dist/.last_sync_state.json'
+              echo ''
+              echo '___STATE_END___'
+            fi
+            echo '___RAW_BEGIN___'
+            ls -1 '${REMOTE_DIR}/data/cache/illusts_raw' 2>/dev/null || true
+            echo '___RAW_END___'
+          " > /tmp/ak_remote/probe.txt
+
+          python3 - <<'PY'
+          from pathlib import Path
+          raw = Path("/tmp/ak_remote/probe.txt").read_text(encoding="utf-8", errors="replace")
+          def extract(tag: str) -> str:
+              s = f"___{tag}_BEGIN___"
+              e = f"___{tag}_END___"
+              if s not in raw or e not in raw:
+                  return ""
+              return raw.split(s, 1)[1].split(e, 1)[0].strip()
+          Path("/tmp/ak_remote/state.json").write_text(extract("STATE") or "{}", encoding="utf-8")
+          Path("/tmp/ak_remote/raws.txt").write_text(extract("RAW") + "\n", encoding="utf-8")
+          PY
+
+          FORCE_FLAG=""
+          if [ "${{ inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          python3 scripts/ci_incremental_sync.py check \
+            --upstream-commit "$UPSTREAM_COMMIT" \
+            --remote-state /tmp/ak_remote/state.json \
+            $FORCE_FLAG
+
+      - name: 安装 Python 环境
+        if: steps.detect.outputs.should_run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: 复用 raw 缓存
+        if: steps.detect.outputs.should_run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw/ArknightsGameData
+            data/raw/avatars
+          key: ak-raw-v1-${{ steps.detect.outputs.upstream_commit }}
+          restore-keys: |
+            ak-raw-v1-
+
+      - name: 安装依赖
+        if: steps.detect.outputs.should_run == 'true'
+        run: pip install --no-cache-dir -e .
+
+      - name: 构建数据库并执行质检门禁
+        if: steps.detect.outputs.should_run == 'true'
+        run: |
+          PYTHONPATH=src python3 scripts/ci_incremental_sync.py build-and-validate
+
+      - name: 增量抓取缺失立绘并计算半身锚点
+        id: illusts
+        if: steps.detect.outputs.should_run == 'true'
+        run: |
+          PYTHONPATH=src python3 scripts/ci_incremental_sync.py fetch-incremental-illusts \
+            --remote-raw-list /tmp/ak_remote/raws.txt \
+            --remote-state /tmp/ak_remote/state.json \
+            --upstream-commit "${{ steps.detect.outputs.upstream_commit }}" \
+            --upload-manifest dist/.upload_assets.txt \
+            --out-state dist/.last_sync_state.json
+
+      - name: 原子增量同步数据与资产到云服务器
+        if: steps.detect.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+
+          # 1) 增量同步新增立绘 PNG / 更新后的半身锚点
+          if [ -s dist/.upload_assets.txt ]; then
+            echo "正在增量上传新增立绘原图与锚点..."
+            tar -cf - -T dist/.upload_assets.txt | ssh -T -o BatchMode=yes target-server \
+              "mkdir -p '${REMOTE_DIR}/data/cache/illusts_raw' '${REMOTE_DIR}/overrides' && tar -xf - -C '${REMOTE_DIR}'"
+          else
+            echo "本次无新增立绘资源需要上传。"
+          fi
+
+          # 2) 同步 AVIF 头像目录（不覆盖 src/ 与 web/dist/）
+          if [ -d dist/avatars ]; then
+            echo "正在同步干员头像..."
+            tar -cf - dist/avatars | ssh -T -o BatchMode=yes target-server \
+              "mkdir -p '${REMOTE_DIR}/dist' && tar -xf - -C '${REMOTE_DIR}'"
+          fi
+
+          # 3) 上传双 SQLite 与同步状态到临时目录 .staging
+          echo "正在上传数据库到远端 staging..."
+          tar -czf - dist/arknights.sqlite dist/arknights_stories.sqlite dist/.last_sync_state.json | ssh -T -o BatchMode=yes target-server \
+            "rm -rf '${REMOTE_DIR}/dist/.staging' && mkdir -p '${REMOTE_DIR}/dist/.staging' && tar -xzf - --strip-components=1 -C '${REMOTE_DIR}/dist/.staging'"
+
+          # 4) 原子替换 + 重启 + 健康检查（失败自动回滚）
+          ssh -T -o BatchMode=yes target-server "REMOTE_DIR='${REMOTE_DIR}' APP_PORT='${APP_PORT}' bash -s" <<'EOS'
+          set -euo pipefail
+          DIST="${REMOTE_DIR}/dist"
+          STG="${DIST}/.staging"
+          BAK="${DIST}/.bak_prev"
+
+          rm -rf "$BAK"
+          mkdir -p "$BAK"
+          for f in arknights.sqlite arknights_stories.sqlite; do
+            if [ -f "${DIST}/${f}" ]; then
+              cp -f "${DIST}/${f}" "${BAK}/${f}"
+            fi
+          done
+
+          rm -f "${DIST}"/*.sqlite-wal "${DIST}"/*.sqlite-shm
+          mv -f "${STG}/arknights.sqlite" "${DIST}/arknights.sqlite"
+          mv -f "${STG}/arknights_stories.sqlite" "${DIST}/arknights_stories.sqlite"
+          mv -f "${STG}/.last_sync_state.json" "${DIST}/.last_sync_state.json"
+
+          systemctl restart arknights-db
+          for i in $(seq 1 15); do
+            if systemctl is-active --quiet arknights-db && curl -fsS "http://127.0.0.1:${APP_PORT}/api/meta" >/dev/null 2>&1; then
+              rm -rf "$BAK" "$STG"
+              echo "HEALTH_OK"
+              curl -fsS "http://127.0.0.1:${APP_PORT}/api/meta"
+              echo ""
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "HEALTH_FAIL，正在自动回滚旧数据库..." >&2
+          for f in arknights.sqlite arknights_stories.sqlite; do
+            if [ -f "${BAK}/${f}" ]; then
+              mv -f "${BAK}/${f}" "${DIST}/${f}"
+            fi
+          done
+          rm -rf "$BAK" "$STG"
+          systemctl restart arknights-db || true
+          journalctl -u arknights-db -n 30 --no-pager || true
+          exit 1
+          EOS
+
+      - name: 自动回写更新后的半身锚点表
+        if: steps.detect.outputs.should_run == 'true' && steps.illusts.outputs.focus_changed == 'true'
+        run: |
+          if git diff --quiet overrides/illust_focus.json; then
+            echo "overrides/illust_focus.json 无实际变更，跳过提交。"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add overrides/illust_focus.json
+          git commit -m "chore(data): 自动同步新增立绘半身锚点 [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: 写入运行摘要
+        if: always()
+        run: |
+          {
+            echo "## 明日方舟资料库自动同步摘要"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| :--- | :--- |"
+            echo "| 是否执行构建 | \`${{ steps.detect.outputs.should_run || 'unknown' }}\` |"
+            echo "| 触发原因 | \`${{ steps.detect.outputs.reason || 'unknown' }}\` |"
+            echo "| 上游 GameData Commit | \`${{ steps.detect.outputs.upstream_commit || '-' }}\` |"
+            echo "| 上传新增资产数 | \`${{ steps.illusts.outputs.uploaded_count || '0' }}\` |"
+            echo "| 待下轮补抓立绘数 | \`${{ steps.illusts.outputs.pending_count || '0' }}\` |"
+            echo "| 锚点表回写 | \`${{ steps.illusts.outputs.focus_changed || 'false' }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

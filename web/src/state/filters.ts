@@ -43,6 +43,7 @@ export const DIMENSIONS: DimensionDef[] = [
   { key: 'acq_cat', label: '获取大类', get: (o) => o.acq_categories ?? [], multi: true },
   { key: 'acq', label: '获取细分', get: (o) => o.acq_tier2_list ?? [], multi: true },
   { key: 'garrison', label: '卫戍协议期次', get: (o) => o.garrison_phases ?? [], multi: true },
+  { key: 'module_cnt', label: '模组数量', get: (o) => [`${o.module_count ?? 0}个`] },
   { key: 'skin_cnt', label: '皮肤数量', get: (o) => [`${o.skin_count ?? 0}套`] },
   { key: 'skin_brand', label: '服装制造系列', get: (o) => o.skin_brands ?? [], multi: true },
   { key: 'lim_series', label: '限定系列', get: (o) => s(o.limited_series) },

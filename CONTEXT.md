@@ -11,8 +11,10 @@
 │   ├── assets/doctor.png          # 博士兜帽头像原图（导出为 dist/avatars/doctor.avif）
 │   ├── combat_mechanics.json      # 伤害类型/对空等战斗机制覆写
 │   ├── exam_special_rules.json    # 体检特殊评级规则
+│   ├── operator_nicknames.json    # 干员常用社区昵称/简称映射（热加载合并至 aliases）
 │   ├── release_events.json        # 实装时间轴事件覆写
-│   └── story_aliases.json         # 剧情角色/立绘别名与屏蔽表
+│   ├── story_aliases.json         # 剧情角色/立绘别名与屏蔽表
+│   └── story_group_aliases.json   # 剧情合集别名/章节简称映射（热加载）
 ├── src/
 │   ├── arknights_db/              # 数据抓取、解析、构建与校验 CLI (`python -m arknights_db`)
 │   │   ├── paths.py               # 路径常量（DATA_RAW/OVERRIDES/DIST/AVATARS/ILLUSTS）
@@ -31,10 +33,10 @@
 │   ├── hooks/                     # useDocumentTitle / useBodyScrollLock / useLongPressExclude / useRhineTheme / useScrambleText
 │   ├── state/filters.ts           # 检索筛选状态与 URL 持久化
 │   ├── pages/                     # 路由懒加载：SearchPage(直出) / OperatorPage / VoiceSearchPage / StorySearchPage / StoryReaderPage / NotFound
-│   ├── components/                # 莱茵终端构件（RhineEmblem/RhineBackdrop/ThemeSwitcher）、筛选器（职业树/获取树/体检矩阵/剧情出场/双滑块/三态芯片）、卡片/表格、时间轴弹窗
-│   └── styles/{rhine-tokens.css,tokens.css,layout.css} # 莱茵主题令牌（light=corporate / dark=lone-trail）与瑞士 1px 网格样式
+│   ├── components/                # 莱茵终端构件、筛选器、卡片/表格、时间轴、OperatorVoicesPanel、OperatorQuickSuggest
+│   └── styles/{rhine-tokens.css,tokens.css,layout.css} # 莱茵生命 v3.0 同源明暗令牌与样式
 ├── tests/                         # test_parsers.py / test_web_queries.py / test_story_queries.py
-├── data/                          # raw/（源数据）与 cache/illusts/（按需缓存的 AVIF 立绘）
+├── data/                          # raw/（源数据）与 cache/illusts_raw/（官方无损原图 PNG）
 ├── dist/                          # 构建产物：arknights.sqlite、arknights_stories.sqlite、avatars/*.avif
 └── deploy.ps1 / 启动网站.bat / 更新数据库.bat
 ```
@@ -57,15 +59,16 @@
 | `GET /api/stories/groups?entry_type=&q=` | 剧情合集目录（`main`/`ss`/`mini`/`memory`） |
 | `GET /api/stories/{story_id:path}` | 单场剧情阅读数据（含前后场导航、角色表、逐行内容） |
 | `GET /api/search/stories?q=&entry_type=&char_id=&limit=&offset=` | FTS5 全剧情检索（含前后上下文行） |
-| `GET /api/illust?id=` | 按需从镜像源拉取立绘、裁白边并缓存为 `data/cache/illusts/*_v2.avif` |
+| `GET /api/illust?id=` | 按需从镜像源拉取并缓存官方无损原图 PNG（`data/cache/illusts_raw/*.png`），支持附件下载 |
+| `GET /api/voice?folder=&word_key=&voice_id=` | 按需从 `torappu.prts.wiki/assets/audio` 代理缓存 MP3（原生支持 HTTP Range 拖动） |
 | `GET /avatars/*` · `/assets/*` · `/{full_path:path}` | 头像静态目录、前端静态资源与 SPA 回退 |
 
 ## 4. 数据库表结构
 ### 主库 `dist/arknights.sqlite`（`export_sqlite.py`）
 - `operators`（75 列）：主键 `char_id`，含身份/职业/分支/阵营/异格/升变/限定/联动/实装时间与活动/获取方式/满潜数值/个人资料/六维体检及评分/皮肤与卫戍统计/伤害与对空/`avatar_path`/多值 `*_json` 列。
-- `operator_details`：`char_id` 外键，存 `talents_json`、`skills_json`、`modules_json`、`profile_stories_json`、`cv_json`、`default_illusts_json`、`skins_json`。
+- `operator_details`：`char_id` 外键，存 `talents_json`、`skills_json`、`modules_json`、`profile_stories_json`、`cv_json`、`default_illusts_json`、`skins_json`、`combat_data_json`、`voice_packs_json`。
 - `operator_story_appearances`：干员剧情出场汇总（`char_id`, `story_type`, `chapter_id`, `chapter_name`, `stage_count`）。
-- `operator_voices` & `operator_voices_fts`（FTS5 `trigram`）：语音台词明细与全文检索索引。
+- `operator_voices` & `operator_voices_fts`（FTS5 `trigram`）：语音台词明细（含 `word_key`）与全文检索索引。
 - `dict_sub_professions` & `dict_timeline_events`：分支字典与编年史时间轴字典。
 
 ### 独立剧情库 `dist/arknights_stories.sqlite`（`build/stories.py`）
@@ -76,8 +79,8 @@
 
 ## 5. 核心 TS 类型（`web/src/api/types.ts`）
 - **干员与检索**：`Meta`、`FacetValue`、`Facets`、`OperatorLite`、`OperatorDetail`（扩展 `Talent` / `Skill` / `Module` / `RelatedOperator` / `IllustItem` / `SkinItem`）
-- **语音与时间轴**：`VoiceLine`、`VoiceHit`、`TimelineEvent`、`TimelineRepOperator`
-- **剧情系统**：`StoryLineItem`（含 `avatar_path`）、`StorySearchHit`、`StorySummary`、`StoryGroup`、`StoryCastMember`、`StoryReaderData`、`OperatorStoryGroup`
+- **语音与时间轴**：`VoiceLangOption`、`VoicePack`、`VoiceLine`（含 `word_key`）、`VoiceHit`（含 `voice_id`）、`TimelineEvent`、`TimelineRepOperator`
+- **剧情系统**：`StoryLineItem`（含 `avatar_path`）、`StorySearchHit`、`StoryGroupMatch`、`StoryStageMatch`、`StorySearchResponse`、`StorySummary`、`StoryGroup`、`StoryCastMember`、`StoryReaderData`、`OperatorStoryGroup`
 
 ## 6. 环境变量与部署
 - **环境变量键名**：
@@ -87,4 +90,4 @@
   - `ARKNIGHTS_ILLUST_BASES`：逗号分隔的立绘上游镜像前缀列表（覆盖内置 jsDelivr / GitHub Raw 镜像）
 - **部署脚本 (`deploy.ps1`)**：
   - 默认：构建 `web/dist`，通过 SSH+tar 同步 `src`、`pyproject.toml`、`overrides`、`web/dist` 并重启 `systemd` 服务 `arknights-db`（健康检查 `/api/meta`）。
-  - 可选参数：`-SkipBuild`、`-WithData`（WAL checkpoint 后同步 SQLite 与 `dist/avatars`）、`-WithIllusts`（增量同步 `data/cache/illusts/*.avif`）、`-All`。
+  - 可选参数：`-SkipBuild`、`-WithData`（WAL checkpoint 后同步 SQLite 与 `dist/avatars`）、`-WithIllusts`（增量同步 `data/cache/illusts_raw/*.png`）、`-All`。

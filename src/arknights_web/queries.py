@@ -6,6 +6,143 @@ import json
 import sqlite3
 from collections import Counter
 
+from arknights_db.parse.voices import VOICE_LANG_LABELS, VOICE_LANG_ORDER, resolve_audio_folder
+from arknights_db.paths import ILLUST_FOCUS_PATH, OPERATOR_NICKNAMES_PATH
+
+_FOCUS_CACHE_KEY: tuple[int, int] | None = None
+_FOCUS_CACHE_MAP: dict[str, dict[str, float]] = {}
+_NICKNAME_CACHE_KEY: tuple[int, int] | None = None
+_NICKNAME_CACHE_MAP: dict[str, list[str]] = {}
+_LANG_ORDER_MAP = {code: idx for idx, code in enumerate(VOICE_LANG_ORDER)}
+
+
+def _load_operator_nicknames() -> dict[str, list[str]]:
+    """按文件 stat 热加载 overrides/operator_nicknames.json。"""
+    global _NICKNAME_CACHE_KEY, _NICKNAME_CACHE_MAP
+    if not OPERATOR_NICKNAMES_PATH.exists():
+        _NICKNAME_CACHE_KEY = None
+        _NICKNAME_CACHE_MAP = {}
+        return _NICKNAME_CACHE_MAP
+
+    st = OPERATOR_NICKNAMES_PATH.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    if _NICKNAME_CACHE_KEY == key:
+        return _NICKNAME_CACHE_MAP
+
+    try:
+        raw = json.loads(OPERATOR_NICKNAMES_PATH.read_text(encoding="utf-8"))
+        nick_raw = raw.get("nicknames") or {}
+        cleaned: dict[str, list[str]] = {}
+        if isinstance(nick_raw, dict):
+            for cid, names in nick_raw.items():
+                if not isinstance(names, list):
+                    continue
+                vals = [str(n).strip() for n in names if str(n).strip()]
+                if vals:
+                    cleaned[str(cid)] = vals
+        _NICKNAME_CACHE_MAP = cleaned
+        _NICKNAME_CACHE_KEY = key
+    except Exception:
+        return _NICKNAME_CACHE_MAP
+    return _NICKNAME_CACHE_MAP
+
+
+def _merge_aliases(op: dict, nicknames_map: dict[str, list[str]]) -> None:
+    extra = nicknames_map.get(op.get("char_id", ""))
+    if not extra:
+        return
+    base = op.get("aliases") or []
+    seen = set(base)
+    seen.add(op.get("code_name"))
+    seen.add(op.get("appellation"))
+    merged = list(base)
+    for n in extra:
+        if n and n not in seen:
+            seen.add(n)
+            merged.append(n)
+    op["aliases"] = merged
+
+
+def _build_fallback_voice_packs(char_id: str, cv_map: dict[str, list[str]]) -> list[dict]:
+    """兼容旧版未包含 voice_packs_json 列的数据库，基于 cv_json 构造默认语音包。"""
+    if not cv_map:
+        return []
+    langs: list[dict] = []
+    for lang_code, names in cv_map.items():
+        if lang_code in ("CN_TOPOLECT", "ITA", "RUS", "GER", "FRE", "SPA"):
+            lang_wk = f"{char_id}_{lang_code}"
+        else:
+            lang_wk = char_id
+        langs.append(
+            {
+                "lang": lang_code,
+                "label": VOICE_LANG_LABELS.get(lang_code, lang_code),
+                "cv_names": names,
+                "word_key": lang_wk,
+                "text_word_key": lang_wk if lang_code == "CN_TOPOLECT" else char_id,
+                "audio_folder": resolve_audio_folder(lang_code, None),
+            }
+        )
+    langs.sort(key=lambda x: (_LANG_ORDER_MAP.get(x["lang"], 99), x["lang"]))
+    return [
+        {
+            "word_key": char_id,
+            "label": "默认语音",
+            "is_default": True,
+            "langs": langs,
+        }
+    ]
+
+
+def _load_illust_focus() -> dict[str, dict[str, float]]:
+    """按文件 stat 热加载 overrides/illust_focus.json，仅返回有效且在合理范围内的半身锚点。"""
+    global _FOCUS_CACHE_KEY, _FOCUS_CACHE_MAP
+    if not ILLUST_FOCUS_PATH.exists():
+        _FOCUS_CACHE_KEY = None
+        _FOCUS_CACHE_MAP = {}
+        return _FOCUS_CACHE_MAP
+
+    st = ILLUST_FOCUS_PATH.stat()
+    key = (st.st_mtime_ns, st.st_size)
+    if _FOCUS_CACHE_KEY == key:
+        return _FOCUS_CACHE_MAP
+
+    try:
+        raw = json.loads(ILLUST_FOCUS_PATH.read_text(encoding="utf-8"))
+        min_score = float(raw.get("min_score", 0.58))
+        items = raw.get("items") or {}
+        cleaned: dict[str, dict[str, float]] = {}
+        for pid, entry in items.items():
+            if not isinstance(entry, dict):
+                continue
+            if "score" in entry and float(entry["score"]) < min_score:
+                continue
+            try:
+                x = float(entry["x"])
+                y = float(entry["y"])
+                w = float(entry["w"])
+                h = float(entry["h"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (0.02 <= w <= 1.25 and 0.04 <= h <= 1.25):
+                continue
+            item: dict[str, float] = {"x": x, "y": y, "w": w, "h": h}
+            try:
+                if "cy0" in entry and "cy1" in entry:
+                    cy0 = float(entry["cy0"])
+                    cy1 = float(entry["cy1"])
+                    if 0.0 <= cy0 < cy1 <= 1.0:
+                        item["cy0"] = cy0
+                        item["cy1"] = cy1
+            except (TypeError, ValueError):
+                pass
+            cleaned[pid] = item
+        _FOCUS_CACHE_MAP = cleaned
+        _FOCUS_CACHE_KEY = key
+    except Exception:
+        return _FOCUS_CACHE_MAP
+    return _FOCUS_CACHE_MAP
+
 JSON_COLUMNS = {
     "acq_tier2_json": "acq_tier2_list",
     "acq_categories_json": "acq_categories",
@@ -40,7 +177,7 @@ LITE_COLUMNS = [
     "max_pot_dp_cost", "max_pot_block", "max_hp",
     "max_atk", "max_def", "max_res", "illustrator", "avatar_path", "aliases_json",
     "skin_count", "skin_brands_json", "garrison_appeared", "garrison_phases_json",
-    "damage_types_json", "anti_air_type",
+    "damage_types_json", "anti_air_type", "module_count",
 ]
 
 EXAM_FIELDS = [
@@ -89,7 +226,12 @@ def list_operators_lite(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         f"SELECT {', '.join(LITE_COLUMNS)} FROM operators ORDER BY cn_release_date DESC, rarity_num DESC, code_name"
     ).fetchall()
-    return [_row_to_dict(r) for r in rows]
+    nicknames = _load_operator_nicknames()
+    items = [_row_to_dict(r) for r in rows]
+    if nicknames:
+        for it in items:
+            _merge_aliases(it, nicknames)
+    return items
 
 
 def get_facets(conn: sqlite3.Connection) -> dict:
@@ -97,7 +239,7 @@ def get_facets(conn: sqlite3.Connection) -> dict:
     ops = list_operators_lite(conn)
     single = ["rarity_num", "profession", "position", "faction", "race", "birthplace",
               "gender", "is_infected", "arts_special_type", "acq_tier1", "skin_count",
-              "anti_air_type", "limited_series", "release_activity_type", "max_pot_block", *EXAM_FIELDS]
+              "anti_air_type", "limited_series", "release_activity_type", "max_pot_block", "module_count", *EXAM_FIELDS]
     facets: dict[str, list[dict] | dict[str, int]] = {}
     for field in single:
         cnt = Counter(op[field] for op in ops if op[field] not in (None, ""))
@@ -141,6 +283,7 @@ def get_operator_detail(conn: sqlite3.Connection, char_id: str) -> dict | None:
     if row is None:
         return None
     op = _row_to_dict(row)
+    _merge_aliases(op, _load_operator_nicknames())
 
     det = conn.execute("SELECT * FROM operator_details WHERE char_id = ?", (char_id,)).fetchone()
     if det:
@@ -151,6 +294,23 @@ def get_operator_detail(conn: sqlite3.Connection, char_id: str) -> dict | None:
         op["cv"] = json.loads(det["cv_json"])
         op["default_illusts"] = json.loads(det["default_illusts_json"])
         op["skins"] = json.loads(det["skins_json"])
+        if "combat_data_json" in det.keys() and det["combat_data_json"]:
+            op["combat"] = json.loads(det["combat_data_json"])
+        if "voice_packs_json" in det.keys() and det["voice_packs_json"]:
+            packs = json.loads(det["voice_packs_json"])
+            op["voice_packs"] = packs if packs else _build_fallback_voice_packs(char_id, op["cv"])
+        else:
+            op["voice_packs"] = _build_fallback_voice_packs(char_id, op["cv"])
+        focus_map = _load_illust_focus()
+        if focus_map:
+            for item in op["default_illusts"]:
+                pid = item.get("portrait_id")
+                if pid in focus_map:
+                    item["focus"] = focus_map[pid]
+            for item in op["skins"]:
+                pid = item.get("portrait_id")
+                if pid in focus_map:
+                    item["focus"] = focus_map[pid]
 
     op["story_appearances"] = [
         dict(r) for r in conn.execute(
@@ -171,8 +331,24 @@ def get_operator_detail(conn: sqlite3.Connection, char_id: str) -> dict | None:
 
 
 def get_operator_voices(conn: sqlite3.Connection, char_id: str) -> list[dict]:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(operator_voices)").fetchall()}
+    if "word_key" in cols:
+        return [
+            {
+                "voice_id": r["voice_id"],
+                "voice_title": r["voice_title"],
+                "voice_text": r["voice_text"],
+                "unlock_type": r["unlock_type"],
+                "word_key": r["word_key"] or char_id,
+            }
+            for r in conn.execute(
+                "SELECT voice_id, voice_title, voice_text, unlock_type, word_key FROM operator_voices WHERE char_id = ? ORDER BY id",
+                (char_id,),
+            )
+        ]
     return [
-        dict(r) for r in conn.execute(
+        {**dict(r), "word_key": char_id}
+        for r in conn.execute(
             "SELECT voice_id, voice_title, voice_text, unlock_type FROM operator_voices WHERE char_id = ? ORDER BY id",
             (char_id,),
         )
@@ -309,44 +485,29 @@ def search_voices(
     merged = _dedup_and_group_voices([dict(r) for r in rows], q, avatars)
     total = len(merged)
     paged = merged[offset : offset + limit]
+
+    # 仅针对当前分页结果回填 voice_id，支持前端「去听这句」精确定位
+    if paged:
+        target_chars = sorted({it["char_id"] for it in paged})
+        placeholders = ",".join("?" for _ in target_chars)
+        vid_rows = conn.execute(
+            f"SELECT char_id, voice_title, voice_text, voice_id FROM operator_voices "
+            f"WHERE char_id IN ({placeholders}) ORDER BY id ASC",
+            target_chars,
+        ).fetchall()
+        exact_vid: dict[tuple[str, str, str], str] = {}
+        fallback_vid: dict[tuple[str, str], str] = {}
+        for vr in vid_rows:
+            t_key = (vr["char_id"], vr["voice_title"])
+            e_key = (vr["char_id"], vr["voice_title"], vr["voice_text"])
+            exact_vid.setdefault(e_key, vr["voice_id"])
+            fallback_vid.setdefault(t_key, vr["voice_id"])
+        for it in paged:
+            plain_text = it["text"].replace("\u0001", "").replace("\u0002", "")
+            vid = exact_vid.get((it["char_id"], it["voice_title"], plain_text)) or fallback_vid.get(
+                (it["char_id"], it["voice_title"])
+            )
+            if vid:
+                it["voice_id"] = vid
+
     return {"total": total, "items": paged}
-    """台词全文检索。trigram 分词要求查询至少 3 个字符，更短时回退 LIKE。"""
-    q = q.strip()
-    if not q:
-        return {"total": 0, "items": []}
-
-    char_clause = " AND v.char_id = ?" if char_id else ""
-    char_args = [char_id] if char_id else []
-
-    if len(q) >= 3:
-        phrase = 'voice_text : "' + q.replace('"', '""') + '"'
-        base = f"FROM operator_voices_fts v WHERE operator_voices_fts MATCH ?{char_clause}"
-        args = [phrase, *char_args]
-        total = conn.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
-        rows = conn.execute(
-            f"SELECT v.char_id, v.code_name, v.voice_title, "
-            f"highlight(operator_voices_fts, 3, '\u0001', '\u0002') AS text {base} "
-            f"ORDER BY rank LIMIT ? OFFSET ?",
-            [*args, limit, offset],
-        ).fetchall()
-        items = [dict(r) for r in rows]
-    else:
-        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        base = f"FROM operator_voices_fts v WHERE v.voice_text LIKE ? ESCAPE '\\'{char_clause}"
-        args = [like, *char_args]
-        total = conn.execute(f"SELECT COUNT(*) {base}", args).fetchone()[0]
-        rows = conn.execute(
-            f"SELECT v.char_id, v.code_name, v.voice_title, v.voice_text AS text {base} LIMIT ? OFFSET ?",
-            [*args, limit, offset],
-        ).fetchall()
-        items = [dict(r) for r in rows]
-        for it in items:
-            it["text"] = it["text"].replace(q, f"\u0001{q}\u0002")
-
-    avatars = {
-        r["char_id"]: r["avatar_path"]
-        for r in conn.execute("SELECT char_id, avatar_path FROM operators")
-    }
-    for it in items:
-        it["avatar_path"] = avatars.get(it["char_id"])
-    return {"total": total, "items": items}

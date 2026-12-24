@@ -54,6 +54,7 @@ export interface OperatorLite {
   damage_types: string[]
   anti_air_type: string
   acq_categories: string[]
+  module_count?: number
 }
 
 export interface FacetValue {
@@ -83,9 +84,84 @@ export interface Meta {
   }
 }
 
+export interface RangeCell {
+  row: number
+  col: number
+}
+
+export interface PhaseStats {
+  max_hp: number
+  atk: number
+  def: number
+  magic_resistance: number
+  cost: number
+  block_cnt: number
+  base_attack_time: number
+  respawn_time: number
+  attack_speed: number
+}
+
+export interface PhaseData {
+  phase: number
+  max_level: number
+  range_id: string | null
+  min_stats: PhaseStats
+  max_stats: PhaseStats
+}
+
+export interface FavorBonus {
+  max_hp: number
+  atk: number
+  def: number
+  magic_resistance: number
+}
+
+export interface PotentialRank {
+  rank: number
+  description: string
+  modifiers: Partial<Record<keyof PhaseStats, number>>
+}
+
+export interface TraitCandidate {
+  unlock_phase: number
+  required_potential: number
+  description: string
+  rich_description?: string
+}
+
+export interface CombatProfile {
+  phases: PhaseData[]
+  favor: FavorBonus
+  potentials: PotentialRank[]
+  trait_candidates: TraitCandidate[]
+  ranges: Record<string, RangeCell[]>
+}
+
+export interface TalentCandidate {
+  name: string
+  unlock_phase: number
+  unlock_level: number
+  required_potential: number
+  description: string
+  rich_description?: string
+}
+
 export interface Talent {
+  slot?: number
   name: string
   description: string
+  rich_description?: string
+  candidates?: TalentCandidate[]
+}
+
+export interface SkillLevel {
+  level: number
+  sp_cost: number
+  init_sp: number
+  duration: number
+  range_id: string | null
+  description: string
+  rich_description?: string
 }
 
 export interface Skill {
@@ -93,18 +169,54 @@ export interface Skill {
   skill_id: string
   name: string
   skill_type: string
-  sp_type: string
+  skill_type_label?: string
+  sp_type: string | number
+  sp_type_label?: string
   sp_cost: number
   init_sp: number
   duration: number
   description: string
+  max_level?: number
+  levels?: SkillLevel[]
+}
+
+export interface ModuleStageTraitEffect {
+  mode: 'add' | 'override'
+  required_potential: number
+  description: string
+  rich_description?: string
+}
+
+export interface ModuleStageTalentEffect {
+  talent_index: number
+  name: string
+  required_potential: number
+  description: string
+  rich_description?: string
+}
+
+export interface ModuleStage {
+  level: number
+  attributes: Partial<Record<Exclude<keyof PhaseStats, 'base_attack_time'>, number>>
+  trait_effects: ModuleStageTraitEffect[]
+  talent_effects: ModuleStageTalentEffect[]
+  range_override_id: string | null
 }
 
 export interface Module {
   equip_id: string
   name: string
   type_name: string
+  type_code?: string
+  shining_color?: string
+  is_special?: boolean
+  special_desc?: string
+  unlock_phase?: number
+  unlock_level?: number
+  missions?: string[]
+  story?: string
   description: string
+  stages?: ModuleStage[]
 }
 
 export interface RelatedOperator {
@@ -117,12 +229,22 @@ export interface RelatedOperator {
   is_class_change: boolean
 }
 
+export interface IllustFocus {
+  x: number
+  y: number
+  w: number
+  h: number
+  cy0?: number
+  cy1?: number
+}
+
 export interface IllustItem {
   label: string
   portrait_id: string
   illust_id: string
   skin_id: string
   illustrators?: string[]
+  focus?: IllustFocus | null
 }
 
 export interface SkinItem {
@@ -136,6 +258,7 @@ export interface SkinItem {
   obtain_approach: string
   description: string
   dialog: string
+  focus?: IllustFocus | null
 }
 
 export interface OperatorDetail extends OperatorLite {
@@ -157,8 +280,26 @@ export interface OperatorDetail extends OperatorLite {
   story_appearances: { story_type: string; chapter_id: string; chapter_name: string; stage_count: number }[]
   related: RelatedOperator[]
   voice_count: number
+  voice_packs?: VoicePack[]
   default_illusts: IllustItem[]
   skins: SkinItem[]
+  combat?: CombatProfile
+}
+
+export interface VoiceLangOption {
+  lang: string
+  label: string
+  cv_names: string[]
+  word_key: string
+  text_word_key: string
+  audio_folder: 'voice_cn' | 'voice' | 'voice_en' | 'voice_kr' | 'voice_custom' | string
+}
+
+export interface VoicePack {
+  word_key: string
+  label: string
+  is_default: boolean
+  langs: VoiceLangOption[]
 }
 
 export interface VoiceLine {
@@ -166,6 +307,7 @@ export interface VoiceLine {
   voice_title: string
   voice_text: string
   unlock_type: string
+  word_key?: string
 }
 
 export interface VoiceVariant {
@@ -175,6 +317,7 @@ export interface VoiceVariant {
 export interface VoiceHit {
   char_id: string
   code_name: string
+  voice_id?: string
   voice_title: string
   text: string // \u0001 ... \u0002 包裹高亮片段
   avatar_path: string | null
@@ -245,7 +388,26 @@ export interface StoryGroup {
   entry_type: 'main' | 'ss' | 'mini' | 'memory' | string
   start_time: number
   story_count: number
+  matched_alias?: string | null
   stories: StorySummary[]
+}
+
+export interface StoryGroupMatch extends StoryGroup {
+  matched_alias?: string | null
+}
+
+export interface StoryStageMatch extends StorySummary {
+  group_id: string
+  group_name: string
+  entry_type: 'main' | 'ss' | 'mini' | 'memory' | string
+  match_source: 'code' | 'title' | string
+}
+
+export interface StorySearchResponse {
+  total: number
+  items: StorySearchHit[]
+  matched_groups?: StoryGroupMatch[]
+  matched_stories?: StoryStageMatch[]
 }
 
 export interface StoryCastMember {
